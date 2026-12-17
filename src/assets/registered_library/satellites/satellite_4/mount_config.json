@@ -4,9 +4,9 @@
   "parent_link": "base_link",
   "mount_frame": "satellite_4_mount",
   "mount_xyz_m": [
-    0,
-    0.5000001517447981,
-    0.8
+    0.0,
+    0.37265392582662044,
+    0.5962461003681045
   ],
   "mount_rpy_rad": [
     -1.5707963267948966,
@@ -31,14 +31,14 @@
     0.32,
     0.03
   ],
-  "status": "static_preview_task_and_dynamics_unvalidated",
+  "status": "edited_needs_surface_support_and_reach_validation",
   "source": "local satellite (4) GLB with complete node transforms",
   "mesh_scale": [
     1,
     1,
     1
   ],
-  "scale_status": "glTF metre convention; real spacecraft dimensions unverified",
+  "scale_status": "normalized root geometry to 8 m maximum visual AABB extent",
   "assumptions": [
     "+Z provisionally task-facing, terminal antenna and opposite axial end reserved",
     "curved bus requires a shaped saddle and structural support verification",
@@ -60,5 +60,27 @@
     ]
   },
   "arm_adapter_contract": "arm-specific; read pairs registry, do not assume one arm adapter for all arms",
-  "mount_ready": "geometry_candidate"
+  "mount_ready": "geometry_candidate",
+  "dynamics_ready": false,
+  "geometry_normalization": {
+    "basis": "zero_joint_visual_aabb_max_extent",
+    "target_m": 8.0,
+    "applied_scale": 0.7453076254601306,
+    "source_bounds_m": [
+      [
+        -5.3669114112854,
+        -0.8472309112548828,
+        -1.933552861213684
+      ],
+      [
+        5.3669114112854,
+        0.8472315669059753,
+        2.54799747467041
+      ]
+    ]
+  },
+  "surface_fit": {
+    "status": "invalidated_by_rebuild",
+    "previous": null
+  }
 }

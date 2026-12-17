@@ -3,7 +3,7 @@
   <link name="base_link">
     <visual>
       <geometry>
-        <mesh filename="../satellites/satellite_8/satellite.stl" scale="1 1 1" />
+        <mesh filename="../satellites/satellite_8/satellite.stl" scale="1.3348968062147768 1.3348968062147768 1.3348968062147768" />
       </geometry>
       <material name="satellite_body_color">
         <color rgba="0.65 0.72 0.8 1" />
@@ -11,7 +11,7 @@
     </visual>
     <collision>
       <geometry>
-        <mesh filename="../satellites/satellite_8/satellite.stl" scale="1 1 1" />
+        <mesh filename="../satellites/satellite_8/satellite.stl" scale="1.3348968062147768 1.3348968062147768 1.3348968062147768" />
       </geometry>
     </collision>
   </link>
@@ -19,7 +19,7 @@
   <joint name="satellite_mount_fixed" type="fixed">
     <parent link="base_link" />
     <child link="satellite_8_mount" />
-    <origin xyz="0.15477028499931625 -0.178627828679634 0.5965685106964815" rpy="-1.5292767408638297 -0.009960664339460301 1.8061152658260409" />
+    <origin xyz="0.20660235914253805 -0.23844971800552375 0.7963573996170391" rpy="-1.5292767408638297 -0.009960664339460301 1.8061152658260409" />
   </joint>
   <link name="concept_mount_pad">
     <visual>

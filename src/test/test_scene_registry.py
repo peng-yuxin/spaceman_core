@@ -10,13 +10,16 @@ def test_builtin_fixed_scene_resolves_current_assets():
         "starlink_franka_capture"
     )
     assert spec.selection_mode == "fixed"
+    assert spec.carrier_assemblies == ("franka_merge",)
     assert manipulator_id == "franka_merge"
     assert target_id == "starlink"
     assert spec.target_position_noise is False
     assert spec.target_position_noise_range == (0.03, 0.03, 0.02)
     assert get_scene_spec(spec.scene_id) is spec
-    assert spec.cameras.wrist.rl_observation["episodes_per_video"] == 50
-    assert spec.cameras.base.rl_observation["episodes_per_video"] == 25
+    assert spec.cameras.wrist.rl_observation["record_every_n_episodes"] == 50
+    assert spec.cameras.base.rl_observation["record_every_n_episodes"] == 50
+    assert spec.cameras.wrist.rl_observation["episodes_per_video"] == 2
+    assert spec.cameras.base.rl_observation["episodes_per_video"] == 2
     assert spec.cameras.wrist.image_effects["solar_glare"]["enabled"] is True
 
     merged = get_spec(manipulator_id).camera.to_legacy_dict(spec.cameras)
@@ -24,8 +27,10 @@ def test_builtin_fixed_scene_resolves_current_assets():
     assert merged["pos_offset"] == [0.05, -0.08, -0.07]
     assert merged["wrist_camera"] is False
     assert merged["rl_obs"]["enabled"] is True
-    assert merged["rl_obs"]["episodes_per_video"] == 50
-    assert merged["base_camera"]["rl_obs"]["episodes_per_video"] == 25
+    assert merged["rl_obs"]["record_every_n_episodes"] == 50
+    assert merged["base_camera"]["rl_obs"]["record_every_n_episodes"] == 50
+    assert merged["rl_obs"]["episodes_per_video"] == 2
+    assert merged["base_camera"]["rl_obs"]["episodes_per_video"] == 2
 
 
 def test_random_scene_selection_is_reproducible(tmp_path):

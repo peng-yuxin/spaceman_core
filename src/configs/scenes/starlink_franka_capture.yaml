@@ -3,7 +3,7 @@ id: starlink_franka_capture
 selection:
   # fixed requires one ID in each list; random chooses once when the task is built.
   mode: fixed
-  satellite_manipulators: [franka_merge]
+  carrier_assemblies: [franka_merge]
   target_satellites: [starlink]
   seed: 42
 
@@ -42,11 +42,14 @@ cameras:
       enable_recording: true
       record_env_idx: 0
       record_fps: 30
-      episodes_per_video: 50
+      # Record episodes 1, 51, 101, ... from the selected environment.
+      record_every_n_episodes: 10
+      # Combine two sampled episodes into each video file.
+      episodes_per_video: 1
       use_batch_renderer: true
       update_interval: 1
   base:
-    enabled: true
+    enabled: false
     recording_enabled: false
     episodes_per_video: 1
     image_effects:
@@ -75,6 +78,7 @@ cameras:
       enable_recording: true
       record_env_idx: 0
       record_fps: 30
-      episodes_per_video: 25
+      record_every_n_episodes: 10
+      episodes_per_video: 1
       use_batch_renderer: true
       update_interval: 1

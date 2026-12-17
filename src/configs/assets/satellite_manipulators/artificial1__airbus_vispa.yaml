@@ -2,14 +2,14 @@ id: artificial1__airbus_vispa
 kind: satellite_manipulator
 urdf: ../../../assets/registered_library/combinations/artificial1__airbus_vispa.urdf
 components:
-  satellite: artificial1
+  carrier: artificial1
   manipulator: airbus_vispa
 links:
   base: base_link
 morph:
   spawn:
     position:
-    - 13.0
+    - 1.0
     - 0.0
     - 0.0
     euler:
@@ -59,7 +59,7 @@ cameras:
     mount_link: vispa_Link_0
 parameters:
   components:
-    satellite: artificial1
+    carrier: artificial1
     manipulator: airbus_vispa
   calibration:
     status: rotary_gripper_unvalidated

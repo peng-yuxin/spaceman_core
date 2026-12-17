@@ -24,6 +24,7 @@ class RLImageRecorder:
         enabled: bool = False,
         env_idx: int = 0,
         fps: int = 30,
+        record_every_n_episodes: int = 1,
         episodes_per_video: int = 1,
         channels_first: bool = True,
         normalize: bool = False,
@@ -32,11 +33,14 @@ class RLImageRecorder:
         self.enabled = bool(enabled)
         self.env_idx = max(0, int(env_idx))
         self.fps = max(1, int(fps))
+        self.record_every_n_episodes = max(1, int(record_every_n_episodes))
         self.episodes_per_video = max(1, int(episodes_per_video))
         self.channels_first = bool(channels_first)
         self.normalize = bool(normalize)
         self._frames: List[np.ndarray] = []
-        self._episode_count = 0
+        self._recorded_episode_count = 0
+        self._completed_episode_count = 0
+        self._recording_active = True
         self._segment_index = 0
         self._warned_missing_cv2 = False
 
@@ -45,7 +49,7 @@ class RLImageRecorder:
         return len(self._frames)
 
     def record_batch(self, rgb_batch: torch.Tensor):
-        if not self.enabled:
+        if not self.enabled or not self._recording_active:
             return
         if cv2 is None:
             if not self._warned_missing_cv2:
@@ -65,7 +69,7 @@ class RLImageRecorder:
         frame = np.clip(frame, 0, 255).astype(np.uint8)
         self._frames.append(np.ascontiguousarray(frame))
 
-    def save_segment(self):
+    def save_segment(self, save_file: Optional[Path] = None):
         if not self.enabled or not self._frames:
             return
         if cv2 is None:
@@ -73,11 +77,15 @@ class RLImageRecorder:
             return
 
         self._segment_index += 1
-        save_file = generate_filename(
-            prefix=f"{self.name}_ep_chunk_{self._segment_index:04d}",
-            extension="mp4",
-            folder_path=str(_RECORDINGS_DIR),
-        )
+        if save_file is None:
+            save_file = generate_filename(
+                prefix=f"{self.name}_ep_chunk_{self._segment_index:04d}",
+                extension="mp4",
+                folder_path=str(_RECORDINGS_DIR),
+            )
+        else:
+            save_file = Path(save_file)
+            save_file.parent.mkdir(parents=True, exist_ok=True)
         height, width = self._frames[0].shape[:2]
         writer = cv2.VideoWriter(
             save_file,
@@ -90,11 +98,41 @@ class RLImageRecorder:
             self._frames.clear()
             return
 
-        for frame in self._frames:
-            writer.write(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
+        for frame_index, frame in enumerate(self._frames):
+            output_frame = frame.copy()
+            self._draw_video_timestamp(output_frame, frame_index)
+            writer.write(cv2.cvtColor(output_frame, cv2.COLOR_RGB2BGR))
         writer.release()
         self._frames.clear()
         print(f"[RL_IMAGE_RECORDER] Saved RL camera recording to: {save_file}")
+
+    def _draw_video_timestamp(self, frame: np.ndarray, frame_index: int) -> None:
+        """Draw playback time on the saved copy without changing RL observations."""
+        if cv2 is None:
+            return
+        timestamp = f"t={float(frame_index) / self.fps:.1f}s"
+        origin = (2, max(10, min(12, int(frame.shape[0]) - 2)))
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        cv2.putText(
+            frame,
+            timestamp,
+            origin,
+            font,
+            0.3,
+            (0, 0, 0),
+            2,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            frame,
+            timestamp,
+            origin,
+            font,
+            0.3,
+            (255, 255, 255),
+            1,
+            cv2.LINE_AA,
+        )
 
     def on_episode_end(self, episode_count: int = 1, env_ids: Optional[object] = None):
         if not self.enabled:
@@ -112,13 +150,23 @@ class RLImageRecorder:
         if completed_record_env_episodes <= 0:
             return
 
-        self._episode_count += completed_record_env_episodes
-        if self._episode_count >= self.episodes_per_video:
-            self.save_segment()
-            self._episode_count = 0
+        for _ in range(completed_record_env_episodes):
+            if self._recording_active:
+                self._recorded_episode_count += 1
+                if self._recorded_episode_count >= self.episodes_per_video:
+                    self.save_segment()
+                    self._recorded_episode_count = 0
+
+            self._completed_episode_count += 1
+            next_episode_number = self._completed_episode_count + 1
+            self._recording_active = (
+                (next_episode_number - 1) % self.record_every_n_episodes == 0
+            )
 
     def reset(self):
-        self._episode_count = 0
+        self._recorded_episode_count = 0
+        self._completed_episode_count = 0
+        self._recording_active = True
 
     def stop(self):
         self.save_segment()

@@ -1,6 +1,24 @@
 # 卫星与机械臂组合：通用调用与交接
 
-本分支提供 27 个卫星登记项、Starlink/VISPA 两款机械臂及 54 个组合。两款机械臂均换装 2× 几何缩放的 Kinova JACO 旋转二指手：6 个臂关节 + 4 个手指转动关节。`satellite_6` 素材不完整，默认随机选择排除，因此随机池为 26 款卫星。登记数量不代表物理抓取任务已通过。
+本分支提供 27 个卫星登记项、Starlink/VISPA 两款机械臂及 54 个组合。VISPA 使用 2× 几何缩放的 Kinova JACO 旋转二指手（6 个臂关节 + 4 个手指转动关节）。Starlink 使用 CAD 派生的三指夹爪（6 个臂关节 + 7 个夹爪物理关节），但 rod/slider 为从动件，对策略仍只暴露一个 `[0,1]` 开度指令。`satellite_6` 素材不完整，默认随机选择排除，因此随机池为 26 款卫星。登记数量不代表物理抓取任务已通过。
+
+每个卫星配置现在区分 `family_id`、`variant_id` 和两项独立能力：
+`can_be_grasped`、`can_host_manipulator`。现有卫星在迁移时默认两项均为
+`true`，ID 与 URDF 路径保持不变。后续若同一卫星作为目标和载体时几何
+不同，应建立共享 `family_id` 的 `__target` / `__carrier` 两个 variant；
+只有 carrier variant 可以参与机械臂组合，只有 target-capable variant
+可以进入目标随机池。
+
+逐个分类时可用同步命令（默认 dry-run）：
+
+```bash
+python scripts/assets/set_satellite_capabilities.py \
+  --satellite gps --can-host-manipulator false --apply
+```
+
+该命令同步卫星 YAML、`catalog.json` 与 `registry.json`。关闭某项能力不会
+删除旧抓取点、安装位或组合 URDF，便于撤销；这些旧资源只是不再允许被
+相应角色选择器和维护入口使用。
 
 ## 给任意 agent
 

@@ -40,6 +40,19 @@ def load_scene_spec(path: str | Path) -> SceneSpec:
         raw.get("target_randomization", {}), "target_randomization"
     )
     cameras = _mapping(raw.get("cameras", {}), "cameras")
+    carrier_assemblies = selection.get("carrier_assemblies")
+    legacy_assemblies = selection.get("satellite_manipulators")
+    if carrier_assemblies is not None and legacy_assemblies is not None:
+        if tuple(carrier_assemblies) != tuple(legacy_assemblies):
+            raise ValueError(
+                "selection.carrier_assemblies and legacy "
+                "selection.satellite_manipulators must agree"
+            )
+    carrier_assemblies = (
+        carrier_assemblies
+        if carrier_assemblies is not None
+        else legacy_assemblies or ()
+    )
     noise_range = randomization.get("position_range", (0.03, 0.03, 0.02))
     if not isinstance(noise_range, (list, tuple)):
         raise ValueError("target_randomization.position_range must be a list")
@@ -48,8 +61,8 @@ def load_scene_spec(path: str | Path) -> SceneSpec:
         scene_id=str(raw.get("id", "")).strip(),
         selection_mode=str(selection.get("mode", "fixed")).strip(),
         satellite_manipulators=_ids(
-            selection.get("satellite_manipulators", ()),
-            "selection.satellite_manipulators",
+            carrier_assemblies,
+            "selection.carrier_assemblies",
         ),
         target_satellites=_ids(
             selection.get("target_satellites", ()),

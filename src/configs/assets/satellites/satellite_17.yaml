@@ -1,4 +1,9 @@
 kind: satellite
+family_id: satellite_17
+variant_id: satellite_17
+capabilities:
+  can_be_grasped: true
+  can_host_manipulator: true
 links:
   base: base_link
 morph:
@@ -46,7 +51,7 @@ mount_site:
   - 0.0
 parameters:
   components:
-    satellite: satellite_17
+    variant: satellite_17
     manipulator: null
   calibration:
     status: inspection_only

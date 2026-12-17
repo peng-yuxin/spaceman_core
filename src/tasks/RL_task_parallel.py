@@ -6,6 +6,8 @@ Genesis batched scenes as the primary source of parallelism.
 
 import math
 import sys
+import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -38,6 +40,28 @@ except Exception:
     VecEnvStepReturn = None
 
 
+def disable_scene_camera_recording(scene_spec):
+    """Disable video writers while preserving camera observations."""
+    def disable_channel(channel):
+        rl_observation = dict(channel.rl_observation)
+        rl_observation["enable_recording"] = False
+        return replace(
+            channel,
+            recording_enabled=False,
+            rl_observation=rl_observation,
+        )
+
+    cameras = scene_spec.cameras
+    return replace(
+        scene_spec,
+        cameras=replace(
+            cameras,
+            wrist=disable_channel(cameras.wrist),
+            base=disable_channel(cameras.base),
+        ),
+    )
+
+
 def _as_batched_tensor(value, *, device, dtype, expected_last_dim: Optional[int] = None):
     tensor = torch.as_tensor(value, dtype=dtype, device=device)
     if tensor.dim() == 1:
@@ -47,6 +71,16 @@ def _as_batched_tensor(value, *, device, dtype, expected_last_dim: Optional[int]
             f"Expected tensor with trailing dim {expected_last_dim}, got {tuple(tensor.shape)}"
         )
     return tensor
+
+
+def _finished_episode_env_ids(
+    env_ids: torch.Tensor,
+    env_step_count: Optional[torch.Tensor],
+) -> torch.Tensor:
+    """Exclude initialization resets that have not executed a policy step."""
+    if env_step_count is None or env_ids.numel() == 0:
+        return env_ids[:0]
+    return env_ids[env_step_count[env_ids] > 0]
 
 
 class ParallelRLTask(RLTask):
@@ -94,6 +128,10 @@ class ParallelRLTask(RLTask):
         self.image_observation = None
         self.wrist_image_observation = None
         self.base_image_observation = None
+        self.timing_profile = False
+        self.timing_profile_interval = 100
+        self._timing_step_count = 0
+        self._timing_totals: Dict[str, float] = {}
         self.reach_distance_threshold = 0.06
         self.hold_velocity_threshold = 0.02
         self.success_hold_steps = 10
@@ -127,6 +165,75 @@ class ParallelRLTask(RLTask):
         self.base_target_position_command = None
         self.prev_base_target_position_command = None
         self.last_action_tensor = None
+
+    def configure_timing_profile(self, enabled: bool, interval: int) -> None:
+        self.timing_profile = bool(enabled)
+        self.timing_profile_interval = max(1, int(interval))
+        self._timing_step_count = 0
+        self._timing_totals.clear()
+
+    def _timing_sync_cuda(self) -> None:
+        if self.timing_profile and torch.cuda.is_available():
+            device = self.device if str(self.device).startswith("cuda") else None
+            torch.cuda.synchronize(device=device)
+
+    def _timing_start(self) -> Optional[float]:
+        if not self.timing_profile:
+            return None
+        self._timing_sync_cuda()
+        return time.perf_counter()
+
+    def _timing_lap(self, name: str, started: Optional[float]) -> Optional[float]:
+        if started is None:
+            return None
+        self._timing_sync_cuda()
+        finished = time.perf_counter()
+        self._timing_totals[name] = (
+            self._timing_totals.get(name, 0.0) + finished - started
+        )
+        return finished
+
+    def _timing_finish_step(self) -> None:
+        if not self.timing_profile:
+            return
+        self._timing_step_count += 1
+        if self._timing_step_count % self.timing_profile_interval != 0:
+            return
+        total = sum(self._timing_totals.values())
+        parts = []
+        for name, seconds in self._timing_totals.items():
+            avg_ms = 1000.0 * seconds / self.timing_profile_interval
+            fraction = 100.0 * seconds / max(total, 1e-12)
+            parts.append(f"{name}={avg_ms:.3f}ms ({fraction:.1f}%)")
+        print(
+            "[TIMING][ENV] "
+            f"vector_steps={self._timing_step_count} "
+            f"window={self.timing_profile_interval} "
+            f"total={1000.0 * total / self.timing_profile_interval:.3f}ms | "
+            + " | ".join(parts),
+            flush=True,
+        )
+        if hasattr(self.satellite_manipulator, "get_timing_profile_totals"):
+            manipulator_totals = (
+                self.satellite_manipulator.get_timing_profile_totals(reset=True)
+            )
+            manipulator_total = sum(manipulator_totals.values())
+            manipulator_parts = []
+            for name, seconds in manipulator_totals.items():
+                avg_ms = 1000.0 * seconds / self.timing_profile_interval
+                fraction = 100.0 * seconds / max(manipulator_total, 1e-12)
+                manipulator_parts.append(
+                    f"{name}={avg_ms:.3f}ms ({fraction:.1f}%)"
+                )
+            print(
+                "[TIMING][MANIPULATOR] "
+                f"vector_steps={self._timing_step_count} "
+                f"window={self.timing_profile_interval} "
+                f"total={1000.0 * manipulator_total / self.timing_profile_interval:.3f}ms | "
+                + " | ".join(manipulator_parts),
+                flush=True,
+            )
+        self._timing_totals.clear()
 
     def _zero_image_observation(self) -> torch.Tensor:
         dtype = torch.float32 if self.normalize_images else torch.uint8
@@ -531,6 +638,13 @@ class ParallelRLTask(RLTask):
     def initialize(self) -> bool:
         result = super().initialize()
         if result:
+            if hasattr(self.satellite_manipulator, "set_timing_profile"):
+                self.satellite_manipulator.set_timing_profile(self.timing_profile)
+                if self.timing_profile:
+                    print(
+                        "[TIMING][MANIPULATOR] internal profiling enabled",
+                        flush=True,
+                    )
             self._ensure_parallel_state_buffers()
             self._reset_parallel_buffers()
             self.target_hold_count = torch.zeros(
@@ -881,10 +995,21 @@ class ParallelRLTask(RLTask):
                         probe_env_id = candidate_env_id
                         break
 
-            finished_episodes = int(env_ids.numel())
-            self.gsim.on_episode_end(finished_episodes)
-            self.satellite_manipulator.on_episode_end(finished_episodes, env_ids=env_ids)
-            self.target_object.on_episode_end(finished_episodes)
+            finished_env_ids = _finished_episode_env_ids(
+                env_ids,
+                self.env_step_count,
+            )
+            finished_episodes = int(finished_env_ids.numel())
+            if finished_episodes > 0:
+                self.gsim.on_episode_end(
+                    finished_episodes,
+                    env_ids=finished_env_ids,
+                )
+                self.satellite_manipulator.on_episode_end(
+                    finished_episodes,
+                    env_ids=finished_env_ids,
+                )
+                self.target_object.on_episode_end(finished_episodes)
 
             if self.initial_joint_positions is None:
                 self.initial_joint_positions = self._as_task_tensor(

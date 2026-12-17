@@ -7,8 +7,11 @@ def compose_satellite_arm(satellite_id,arm_id,output_path,library_root,portable=
     library_root=Path(library_root).resolve();output_path=Path(output_path).resolve();output_path.parent.mkdir(parents=True,exist_ok=True)
     registry=json.loads((library_root/'registry.json').read_text(encoding='utf-8'))
     sat=next(s for s in registry['satellites'] if s['satellite_id']==satellite_id)
+    capabilities=sat.get('capabilities',{})
+    if not capabilities.get('can_host_manipulator',True):
+        raise ValueError(f'Satellite variant {satellite_id!r} cannot host a manipulator')
     arm=next(a for a in registry['arms'] if a['arm_id']==arm_id)
-    pair=next(p for p in registry['pairs'] if p['satellite_id']==satellite_id and p['arm_id']==arm_id)
+    pair=next(p for p in registry['pairs'] if p.get('carrier_variant_id',p.get('satellite_id'))==satellite_id and p['arm_id']==arm_id)
     satfile=library_root/sat['satellite_urdf'];armfile=library_root/arm['urdf']
     robot=ET.parse(satfile).getroot();robot.set('name',satellite_id+'__'+arm_id)
     parts=[(robot,satfile.parent,'sat')]

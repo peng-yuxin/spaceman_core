@@ -17,21 +17,21 @@ material:
   gravity_compensation: 1.0
 manipulator:
   base_link: starlink_space_manipulator_base_link
-  end_effector_link: angular_hand
+  end_effector_link: three_hand
   pid_apply_link: starlink_space_manipulator_base_link
   tcp:
-    link: angular_hand
+    link: three_hand
     position:
-    - -0.005
-    - 0
-    - -0.34
+    - 0.0
+    - 0.0
+    - 0.4
     quaternion:
-    - 0
-    - 1
-    - 0
-    - 0
+    - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
   reference_pose:
-    link: angular_hand
+    link: three_hand
     joint: starlink__space_manipulator_2F-Body_Link_yaw
     position:
     - 0.0
@@ -54,21 +54,32 @@ manipulator:
     max_joint_change: 0.05
   gripper:
     joint_names:
-    - angular_joint_1
-    - angular_joint_tip_1
-    - angular_joint_2
-    - angular_joint_tip_2
+    - three_finger_joint_1
+    - three_rod_joint_1
+    - three_finger_joint_2
+    - three_rod_joint_2
+    - three_finger_joint_3
+    - three_rod_joint_3
+    - three_slider_joint
     revolute:
     - 1
-    - 0.65
     - 1
-    - 0.65
-    force_scale: 1.0
+    - 1
+    - 1
+    - 1
+    - 1
+    - 1
+    force_scale: 15.0
     open_position: 0.0
-    closed_position: 1.0
+    closed_position: -0.85
     contact_links:
-    - angular_tip_1
-    - angular_tip_2
+    - three_finger_1
+    - three_finger_2
+    - three_finger_3
+    coupling:
+      type: three_finger_linkage
+      kinematics: kinematics.json
+      logical_dofs: 1
   control:
     initial_dofs:
     - 0.0
@@ -77,6 +88,9 @@ manipulator:
     - 0.0
     - 0.0
     - 0.0
+    - 0
+    - 0
+    - 0
     - 0
     - 0
     - 0
@@ -92,6 +106,9 @@ manipulator:
     - 10
     - 10
     - 10
+    - 10
+    - 10
+    - 200
     kv:
     - 450
     - 450
@@ -103,6 +120,9 @@ manipulator:
     - 1
     - 1
     - 1
+    - 1
+    - 1
+    - 10
     force_min:
     - -87
     - -87
@@ -110,10 +130,13 @@ manipulator:
     - -87
     - -12
     - -12
+    - -15
     - -2
+    - -15
     - -2
+    - -15
     - -2
-    - -2
+    - -5
     force_max:
     - 87
     - 87
@@ -121,10 +144,13 @@ manipulator:
     - 87
     - 12
     - 12
+    - 15
     - 2
+    - 15
     - 2
+    - 15
     - 2
-    - 2
+    - 5
 pid:
   enable_pid: false
 cameras:
@@ -187,8 +213,11 @@ cameras:
     - 1.0
 parameters:
   calibration:
-    status: rotary_gripper_unvalidated
+    status: three_finger_linkage_unvalidated
     pending:
+    - linkage_direction_and_driver
+    - finger_gains_and_force_limits
+    - mass_center_of_mass_and_inertia
     - dynamic_parameters
     - nonzero_initial_pose_collision
     - task_reachability

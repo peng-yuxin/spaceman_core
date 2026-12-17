@@ -36,9 +36,8 @@ DEFAULT_MODEL_PATH = (
     / "outputs"
     / "rl"
     / "ppo_satellite_stage1_base"
-    / "run_20260718_201139"
-    / "checkpoints"
-    / "ppo_satellite_stage1_base_40000000_steps.zip"
+    / "run_20261204_123022"
+    / "final_model.zip"
 )
 
 
@@ -82,15 +81,15 @@ def load_train_config(model_path: Path) -> dict:
 
 def build_arg_parser():
     parser = argparse.ArgumentParser(
-        description="Replay the 40,000,000-step stage-1 base PPO policy with num_envs=1."
+        description="Evaluate a trained stage-1 base PPO policy with num_envs=1."
     )
     parser.add_argument("--model-path", type=Path, default=DEFAULT_MODEL_PATH)
-    parser.add_argument("--episodes", type=int, default=10)
+    parser.add_argument("--episodes", type=int, default=1)
     parser.add_argument(
         "--max-steps",
         type=int,
-        default=220,
-        help="Policy steps to run in one replay episode. Stage-1 training used 220.",
+        default=700,
+        help="Policy steps to run in one replay episode. Current Stage-1 training uses 700.",
     )
     parser.add_argument(
         "--stop-on-success",
@@ -110,8 +109,12 @@ def build_arg_parser():
     parser.add_argument("--log-interval", type=int, default=10)
     parser.add_argument("--sleep", type=float, default=0.0)
     parser.add_argument("--no-viewer", action="store_true")
-    parser.add_argument("--record-video", action="store_true")
-    parser.add_argument("--record-rl-video", action="store_true")
+    parser.add_argument("--record-video", action="store_true", default=True)
+    parser.add_argument("--no-record-video", dest="record_video", action="store_false")
+    parser.add_argument("--record-rl-video", action="store_true", default=True)
+    parser.add_argument(
+        "--no-record-rl-video", dest="record_rl_video", action="store_false"
+    )
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument(
         "--trajectory-dir",
@@ -125,6 +128,9 @@ def build_arg_parser():
         help="Disable writing trajectory CSV files.",
     )
     parser.add_argument("--video-name", default="stage1_policy_replay.mp4")
+    parser.add_argument(
+        "--rl-video-name", default="stage1_policy_replay_rl_camera.mp4"
+    )
     parser.add_argument("--video-fps", type=int, default=60)
     parser.add_argument("--scene-camera-res", type=parse_resolution, default=(1280, 720))
     parser.add_argument("--scene-camera-pos", type=parse_vec3, default=(-3.0, -3.5, 2.5))
@@ -167,7 +173,7 @@ def build_arg_parser():
     parser.add_argument(
         "--base-pos-noise",
         type=parse_vec3,
-        default=(0.05, 0.05, 0.05),
+        default=(0.0, 0.0, 0.0),
         help="Uniform replay reset noise range in meters for manipulator base x,y,z.",
     )
     parser.add_argument(
@@ -187,7 +193,7 @@ def build_arg_parser():
         default=None,
         help=(
             "Replay-only override for the desired base distance from the target "
-            "grasp point in meters. Training used 1.3."
+            "grasp point in meters. Current training uses 1.1."
         ),
     )
     parser.add_argument(
@@ -226,6 +232,9 @@ def configure_replay_runtime(args):
     SCENE_SETTINGS["show_viewer"] = not bool(args.no_viewer)
 
     TPV_CAM_SETTINGS["enable_recording"] = bool(args.record_video)
+    # Keep all requested evaluation frames in memory and write them explicitly
+    # at the end, rather than relying on training episode sampling intervals.
+    TPV_CAM_SETTINGS["record_every_n_episodes"] = 1
     TPV_CAM_SETTINGS["episodes_per_video"] = 1_000_000
     TPV_CAM_SETTINGS["camera"].update(
         {
@@ -269,6 +278,10 @@ def make_replay_env(args, config: dict):
     env = make_stage1_vec_env(
         num_envs=1,
         target_asset=args.target_asset or config_value(config, "target_asset", "starlink"),
+        satellite_manipulator_id=config.get("satellite_manipulator_id"),
+        target_satellite_id=config.get("target_satellite_id"),
+        scene_id=config_value(config, "scene_id", "starlink_franka_capture"),
+        scene_selection_seed=config.get("seed"),
         env_spacing=env_spacing,
         n_envs_per_row=args.n_envs_per_row
         if args.n_envs_per_row is not None
@@ -277,7 +290,9 @@ def make_replay_env(args, config: dict):
         enable_visual_obs=enable_visual_obs,
         image_shape=image_shape,
         normalize_images=bool(config_value(config, "normalize_images", False)),
+        enable_target_relative_obs=config.get("enable_target_relative_obs"),
         target_position_noise=target_position_noise,
+        enable_camera_recording=True,
     )
     if enable_visual_obs or bool(args.no_vecnormalize):
         return env
@@ -399,18 +414,18 @@ def apply_replay_base_pose_noise(task, args):
     root_qpos = torch.cat([perturbed_base_pos, perturbed_base_quat], dim=-1)
 
     root_qpos_to_set = root_qpos if task.num_envs > 1 else root_qpos[0]
-    task.starlink_manipulator.robot.set_qpos(
+    task.satellite_manipulator.robot.set_qpos(
         root_qpos_to_set,
         qs_idx_local=list(range(7)),
         zero_velocity=True,
     )
     task.prev_base_pos = None
-    task.starlink_manipulator.update_state()
-    if hasattr(task.starlink_manipulator, "pid"):
-        task.starlink_manipulator.pid.reset()
-        task.starlink_manipulator.capture_current_base_pose_as_pid_setpoint()
+    task.satellite_manipulator.update_state()
+    if hasattr(task.satellite_manipulator, "pid"):
+        task.satellite_manipulator.pid.reset()
+        task.satellite_manipulator.capture_current_base_pose_as_pid_setpoint()
     task.gsim.step()
-    task.starlink_manipulator.update_state()
+    task.satellite_manipulator.update_state()
     task._update_io_tensors()
 
     task.episode_start_base_pos = task._get_base_pose()[0].detach().clone()
@@ -680,6 +695,58 @@ def save_scene_video(task, args):
     print(f"[STAGE1_REPLAY] Saved scene video: {video_path}", flush=True)
 
 
+def configure_rl_camera_recording(task, args):
+    """Force replay recording independently of training sampling intervals."""
+    sensor = getattr(
+        getattr(task, "satellite_manipulator", None), "rl_base_camera", None
+    )
+    recorder = getattr(sensor, "recorder", None)
+    if recorder is None:
+        if args.record_rl_video:
+            print(
+                "[STAGE1_REPLAY] RL camera video was requested, but no base-camera "
+                "recorder exists.",
+                flush=True,
+            )
+        return None
+
+    recorder.enabled = bool(args.record_rl_video)
+    recorder.record_every_n_episodes = 1
+    recorder.episodes_per_video = 1_000_000
+    recorder._frames.clear()
+    recorder.reset()
+    return recorder
+
+
+def save_rl_camera_video(recorder, args):
+    if not args.record_rl_video or recorder is None:
+        return
+    if recorder.buffered_frame_count <= 0:
+        print(
+            "[STAGE1_REPLAY] RL camera video was requested, but no frames were recorded.",
+            flush=True,
+        )
+        return
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    video_path = next_available_path(args.output_dir / args.rl_video_name)
+    frame_count = recorder.buffered_frame_count
+    recorder.save_segment(video_path)
+    # Prevent env.close() from trying to write the same segment a second time.
+    recorder.enabled = False
+    if video_path.exists():
+        print(
+            f"[STAGE1_REPLAY] Saved RL camera video: {video_path} "
+            f"({frame_count} frames)",
+            flush=True,
+        )
+    else:
+        print(
+            f"[STAGE1_REPLAY] RL camera encoder did not create: {video_path}",
+            flush=True,
+        )
+
+
 def main():
     args = build_arg_parser().parse_args()
     model_path = args.model_path.resolve()
@@ -711,12 +778,15 @@ def main():
     model = PPO.load(str(model_path), env=env, device=args.device)
     trajectory_dir = resolve_trajectory_dir(args)
     summary_rows = []
+    rl_camera_recorder = None
     if trajectory_dir is not None:
         print(f"[STAGE1_REPLAY] Saving trajectory CSV files to: {trajectory_dir}", flush=True)
 
     try:
         for episode_idx in range(max(1, int(args.episodes))):
             obs = env.reset()
+            if rl_camera_recorder is None:
+                rl_camera_recorder = configure_rl_camera_recording(task, args)
             base_pos_noise, base_rpy_noise = apply_replay_base_pose_noise(task, args)
             obs = current_replay_obs(env)
             episode_return = 0.0
@@ -841,6 +911,7 @@ def main():
             write_csv(summary_path, summary_rows)
             print(f"[STAGE1_REPLAY] Saved trajectory summary: {summary_path}", flush=True)
         save_scene_video(task, args)
+        save_rl_camera_video(rl_camera_recorder, args)
     finally:
         env.close()
 

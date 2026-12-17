@@ -19,12 +19,30 @@ class SceneRegistry:
     def register(self, spec: SceneSpec) -> None:
         if spec.scene_id in self._specs:
             raise ValueError(f"Scene '{spec.scene_id}' is already registered")
-        for asset_id in spec.satellite_manipulators:
-            if not isinstance(self._assets.get(asset_id), SatelliteManipulatorSpec):
+        for asset_id in spec.carrier_assemblies:
+            assembly = self._assets.get(asset_id)
+            if not isinstance(assembly, SatelliteManipulatorSpec):
                 raise TypeError(f"Scene asset {asset_id!r} is not a satellite_manipulator")
+            if assembly.carrier_variant_id:
+                carrier = self._assets.get(assembly.carrier_variant_id)
+                if type(carrier) is not SatelliteSpec:
+                    raise TypeError(
+                        f"Carrier component {assembly.carrier_variant_id!r} "
+                        "is not a satellite"
+                    )
+                if not carrier.capabilities.can_host_manipulator:
+                    raise ValueError(
+                        f"Satellite variant {carrier.variant_id!r} cannot host "
+                        "a manipulator"
+                    )
         for asset_id in spec.target_satellites:
-            if type(self._assets.get(asset_id)) is not SatelliteSpec:
+            target = self._assets.get(asset_id)
+            if type(target) is not SatelliteSpec:
                 raise TypeError(f"Scene asset {asset_id!r} is not a satellite")
+            if not target.capabilities.can_be_grasped:
+                raise ValueError(
+                    f"Satellite variant {target.variant_id!r} cannot be grasped"
+                )
         self._specs[spec.scene_id] = spec
 
     def load(self, path: str | Path) -> SceneSpec:
@@ -65,8 +83,26 @@ def resolve_scene_assets(
 ) -> tuple[SceneSpec, str, str]:
     spec = get_scene_spec(scene_id)
     selected_manipulator, selected_target = spec.select_assets(seed)
-    return (
-        spec,
-        satellite_manipulator_id or selected_manipulator,
-        target_satellite_id or selected_target,
-    )
+    resolved_manipulator = satellite_manipulator_id or selected_manipulator
+    resolved_target = target_satellite_id or selected_target
+    assembly = registry._assets.get(resolved_manipulator)
+    target = registry._assets.get(resolved_target)
+    if not isinstance(assembly, SatelliteManipulatorSpec):
+        raise TypeError(
+            f"Scene override {resolved_manipulator!r} is not a satellite_manipulator"
+        )
+    if assembly.carrier_variant_id:
+        carrier = registry._assets.get(assembly.carrier_variant_id)
+        if type(carrier) is not SatelliteSpec:
+            raise TypeError(
+                f"Carrier component {assembly.carrier_variant_id!r} is not a satellite"
+            )
+        if not carrier.capabilities.can_host_manipulator:
+            raise ValueError(
+                f"Satellite variant {carrier.variant_id!r} cannot host a manipulator"
+            )
+    if type(target) is not SatelliteSpec:
+        raise TypeError(f"Scene override {resolved_target!r} is not a satellite")
+    if not target.capabilities.can_be_grasped:
+        raise ValueError(f"Satellite variant {target.variant_id!r} cannot be grasped")
+    return spec, resolved_manipulator, resolved_target

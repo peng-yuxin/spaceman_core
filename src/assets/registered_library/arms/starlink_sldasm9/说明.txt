@@ -1,0 +1,1 @@
+三指 Starlink 完整机械臂。arm.urdf：注册与组合生成使用的仿真模型，大指使用分解碰撞网格，rod/slider 关闭碰撞。arm_physics.urdf：保留的同类物理版本。全部引用网格已核验齐全。control.py + kinematics.json：夹爪 0 闭合、1 张开的连续非线性联动映射；项目运行时由 robots/gripper_couplings.py 向量化执行。reference_profile.json：参考控制参数。保持目录结构，仿真加载 URDF，不能用单一静态 STL 替代关节模型。本包不是独立可执行仿真程序。

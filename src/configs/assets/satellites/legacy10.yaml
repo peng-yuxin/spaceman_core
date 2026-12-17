@@ -1,4 +1,9 @@
 kind: satellite
+family_id: legacy10
+variant_id: legacy10
+capabilities:
+  can_be_grasped: true
+  can_host_manipulator: true
 links:
   base: base_link
 morph:
@@ -11,7 +16,7 @@ morph:
     - 0.0
     - 0.0
     - -90.0
-  scale: 0.7
+  scale: 1.0
   fixed: false
   collision: true
   visualization: true
@@ -62,7 +67,7 @@ parameters:
     - camera_extrinsics
   mount_source: assets/urdf/satellites/legacy10/mount_config.json
   components:
-    satellite: legacy10
+    variant: legacy10
     manipulator: null
   grasp_site_status: candidate_not_grasp_validated
   asset_status: geometry_candidate

@@ -1,4 +1,9 @@
 kind: satellite
+family_id: satellite_4
+variant_id: satellite_4
+capabilities:
+  can_be_grasped: true
+  can_host_manipulator: true
 links:
   base: base_link
 morph:
@@ -11,7 +16,7 @@ morph:
     - 0.0
     - 0.0
     - -90.0
-  scale: 0.7
+  scale: 1.0
   fixed: false
   collision: true
   visualization: true
@@ -33,9 +38,9 @@ grasp_sites:
 - id: body_surface_candidate
   link: base_link
   position:
-  - 0
-  - 0.5000001517447981
-  - 0.8
+  - 0.0
+  - 0.37265392582662044
+  - 0.5962461003681045
   quaternion:
   - 0.7071067811865476
   - -0.7071067811865476
@@ -44,26 +49,28 @@ grasp_sites:
 mount_site:
   link: satellite_4_mount
   position:
-  - 0.0
-  - 0.0
-  - 0.0
+  - 0
+  - 0
+  - 0
   euler:
-  - 0.0
-  - 0.0
-  - 0.0
+  - 0
+  - 0
+  - 0
 parameters:
   calibration:
-    status: inspection_only
+    status: edited_requires_validation
     pending:
+    - surface_support
+    - collision
+    - task_reachability
     - grasp_site
-    - initial_task_pose
     - tcp
-    - pid
-    - camera_extrinsics
+    - dynamics
   mount_source: assets/urdf/satellites/satellite_4/mount_config.json
   components:
-    satellite: satellite_4
+    variant: satellite_4
     manipulator: null
   grasp_site_status: candidate_not_grasp_validated
   asset_status: geometry_candidate
   task_ready: false
+  geometry_revision: 20261112T084428851696Z

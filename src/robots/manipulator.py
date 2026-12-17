@@ -1,5 +1,6 @@
 
 import sys
+import time
 import torch
 import logging
 import numpy as np
@@ -10,6 +11,7 @@ from pathlib import Path
 current_file_path = Path(__file__).resolve().parent
 sys.path.append(str(current_file_path.parent))
 from robots.robot import Robot
+from robots.gripper_couplings import ThreeFingerLinkageCoupling
 from envs.genesis_env import GenesisSim
 from configs.asset_configs import get_pid
 from configs.registry import registry
@@ -49,6 +51,8 @@ class Manipulator(Robot):
         resolved_name = asset_spec.asset_id if asset_spec is not None else name
         self.manipulator_spec = asset_spec
         self.device = GenesisSim().device
+        self.timing_profile = False
+        self._timing_profile_totals = {}
         # baselink_state = self._base_state.global_state
         self.ee_state = TwoLinkState(device=self.device) # body state is relative to the baselink of robot arm
 
@@ -121,6 +125,7 @@ class Manipulator(Robot):
             gripper_force_scale = spec.gripper.force_scale
             finger_open = spec.gripper.open_position
             finger_close = spec.gripper.closed_position
+            gripper_coupling_spec = spec.gripper.coupling
             self.ik_spec = spec.ik
         else:
             self.end_effector = self.robot.get_link(self.params["end_effector"])
@@ -135,6 +140,7 @@ class Manipulator(Robot):
             gripper_force_scale = self.params.get("gripper_force_scale", 1.0)
             finger_open = self.params["finger_open"][0]
             finger_close = self.params["finger_close"][0]
+            gripper_coupling_spec = None
             self.ik_spec = None
         
         ### controller
@@ -157,9 +163,33 @@ class Manipulator(Robot):
             dtype=self.datatype,
             device=self.device,
         )
-
-        self.finger_open = torch.tensor(finger_open, dtype=self.datatype, device=self.device) * self.config_gripper_joints
-        self.finger_close = torch.tensor(finger_close, dtype=self.datatype, device=self.device) * self.config_gripper_joints
+        self.gripper_coupling = None
+        if gripper_coupling_spec is not None:
+            self.gripper_coupling = ThreeFingerLinkageCoupling(
+                gripper_coupling_spec.kinematics,
+                open_finger_angle=finger_open,
+                closed_finger_angle=finger_close,
+            )
+            if tuple(self.joints_name[motor_count:total_joint_count]) != (
+                self.gripper_coupling.joint_names
+            ):
+                raise ValueError(
+                    "configured gripper joint order does not match the three-finger "
+                    "linkage output order"
+                )
+            self.finger_open = self.gripper_coupling.targets(
+                torch.tensor(1.0, dtype=self.datatype, device=self.device)
+            )
+            self.finger_close = self.gripper_coupling.targets(
+                torch.tensor(0.0, dtype=self.datatype, device=self.device)
+            )
+        else:
+            self.finger_open = torch.tensor(
+                finger_open, dtype=self.datatype, device=self.device
+            ) * self.config_gripper_joints
+            self.finger_close = torch.tensor(
+                finger_close, dtype=self.datatype, device=self.device
+            ) * self.config_gripper_joints
 
         # gripper states
         self.gripper_value = torch.tensor(finger_open, dtype=self.datatype, device=self.device)  # absolute value for gripper
@@ -286,11 +316,46 @@ class Manipulator(Robot):
         self.robot.set_dofs_velocity([0.0] * len(init), dofs)
         self.logger.debug("Robot configuration applied")
 
+    def set_timing_profile(self, enabled: bool) -> None:
+        self.timing_profile = bool(enabled)
+        self._timing_profile_totals.clear()
+
+    def get_timing_profile_totals(self, reset: bool = False):
+        totals = dict(self._timing_profile_totals)
+        if reset:
+            self._timing_profile_totals.clear()
+        return totals
+
+    def _timing_profile_sync_cuda(self) -> None:
+        if self.timing_profile and torch.cuda.is_available():
+            device = self.device if str(self.device).startswith("cuda") else None
+            torch.cuda.synchronize(device=device)
+
+    def _timing_profile_start(self):
+        if not self.timing_profile:
+            return None
+        self._timing_profile_sync_cuda()
+        return time.perf_counter()
+
+    def _timing_profile_lap(self, name, started):
+        if started is None:
+            return None
+        self._timing_profile_sync_cuda()
+        finished = time.perf_counter()
+        self._timing_profile_totals[name] = (
+            self._timing_profile_totals.get(name, 0.0) + finished - started
+        )
+        return finished
+
     def update_state(self):
+        timing_started = self._timing_profile_start()
         base_pos = torch.as_tensor(self.base.get_pos(), dtype=self.datatype, device=self.device)
         base_quat = torch.as_tensor(self.base.get_quat(), dtype=self.datatype, device=self.device)
         ee_pos = torch.as_tensor(self.end_effector.get_pos(), dtype=self.datatype, device=self.device)
         ee_quat = torch.as_tensor(self.end_effector.get_quat(), dtype=self.datatype, device=self.device)
+        timing_started = self._timing_profile_lap(
+            "link_state_queries", timing_started
+        )
 
         if base_pos.dim() == 1:
             base_pos_batch = base_pos.unsqueeze(0)
@@ -325,13 +390,16 @@ class Manipulator(Robot):
         )
 
         self.ee_state.update_child_in_parent()
+        self._timing_profile_lap("state_transforms", timing_started)
     
     def step(self):
         # Update base state and then ee state of franka
         self.update_state()
 
+        timing_started = self._timing_profile_start()
         for sensor in self._sensors:
             sensor.step()
+        timing_started = self._timing_profile_lap("sensors", timing_started)
 
         for backend in self._backends:
             if backend is getattr(self, "pid", None) and not self.pid_enabled:
@@ -340,14 +408,26 @@ class Manipulator(Robot):
                 backend.update_state(
                     position=self.ee_state.link_parent_global_state.position, 
                     orien=self.ee_state.link_parent_global_state.orient)
+            timing_started = self._timing_profile_lap(
+                "backend_state_update", timing_started
+            )
 
             backend.step()
+            timing_started = self._timing_profile_lap(
+                "backend_compute", timing_started
+            )
 
             if hasattr(backend, 'input_reference'):
                 control_output = backend.input_reference()
+                timing_started = self._timing_profile_lap(
+                    "control_output", timing_started
+                )
                 self._apply_control_output(
                     control_output=control_output,
                     link_name=self.params.get("pid_apply_link", self.params["base"]),
+                )
+                timing_started = self._timing_profile_lap(
+                    "force_torque_apply", timing_started
                 )
 
     def set_pid_enabled(self, enabled: bool):
@@ -423,7 +503,7 @@ class Manipulator(Robot):
         # For this robot:
         #   qpos[0:7]   -> floating root pose
         #   qpos[7:13]  -> 6 arm motor joints
-        #   qpos[13:19] -> 6 finger joints
+        #   remaining qpos values -> asset-specific gripper joints
         motor_qpos = qpos[self.motors_qs]
         self.logger.info(
             "Motor joint target extracted from IK using qs indexes %s: %s",
@@ -449,15 +529,44 @@ class Manipulator(Robot):
             self.logger.error(f"Failed to set joint positions: {e}")
             return False
         
+    def _control_coupled_gripper(self, gripper_value):
+        opening = torch.as_tensor(
+            gripper_value, dtype=self.datatype, device=self.device
+        )
+        if opening.dim() == 0:
+            normalized = opening
+        elif opening.dim() == 1:
+            normalized = opening
+        elif opening.dim() == 2 and opening.shape[-1] == 1:
+            normalized = opening.reshape(-1)
+        else:
+            raise ValueError(
+                "coupled gripper command must be scalar, [N], or [N, 1], "
+                f"got {tuple(opening.shape)}"
+            )
+        targets = self.gripper_coupling.targets(normalized)
+        self.robot.control_dofs_position(
+            position=targets,
+            dofs_idx_local=self.fingers_dof,
+        )
+        self.gripper_value = targets[..., 0]
+        if normalized.dim() == 0:
+            self.gripper_state = float(normalized.detach().cpu().item())
+        else:
+            self.gripper_state = normalized.detach().clone()
+        return True
+
     def control_gripper(self, gripper_open):
         """
-        Control the gripper with force commands while keeping the input as an
-        open/close command.
+        Control either a coupled continuous gripper or a legacy force gripper.
         Args:
-            gripper_open: bool or value that can be converted to bool
-                        True to open gripper, False to close
+            gripper_open: coupled grippers accept opening in [0, 1]; legacy
+                grippers accept a bool-compatible open/close command.
         """
         try:
+            if self.gripper_coupling is not None:
+                return self._control_coupled_gripper(gripper_open)
+
             # Ensure input is boolean
             if not isinstance(gripper_open, bool):
                 gripper_open = bool(gripper_open)
@@ -508,10 +617,21 @@ class Manipulator(Robot):
         else:
             self.gripper_value = qpos_fingers[:, 0]
 
-        # Normalize to [0, 1] using configured open/close endpoints
-        finger_close_0 = self.finger_close.reshape(-1)[0]
-        finger_open_0 = self.finger_open.reshape(-1)[0]
-        mapped = map_to_range(self.gripper_value, finger_close_0, finger_open_0, 0.0, 1.0)
+        # Normalize to [0, 1] using the active control model.
+        if self.gripper_coupling is not None:
+            mapped = self.gripper_coupling.opening_from_finger_angle(
+                self.gripper_value
+            )
+        else:
+            finger_close_0 = self.finger_close.reshape(-1)[0]
+            finger_open_0 = self.finger_open.reshape(-1)[0]
+            mapped = map_to_range(
+                self.gripper_value,
+                finger_close_0,
+                finger_open_0,
+                0.0,
+                1.0,
+            )
         if isinstance(mapped, torch.Tensor):
             if mapped.dim() == 0:
                 self.gripper_state = float(mapped.detach().cpu().item())

@@ -1,0 +1,52 @@
+id: station_target
+kind: satellite
+family_id: station
+variant_id: station_target
+capabilities:
+  can_be_grasped: true
+  can_host_manipulator: false
+urdf: ../../../assets/registered_library/satellites/station_target/satellite.urdf
+links:
+  base: base_link
+morph:
+  spawn:
+    position: [-2.0, 0.0, 0.5]
+    euler: [90.0, 0.0, 180.0]
+  scale: 1.0
+  fixed: false
+  collision: true
+  visualization: true
+  convexify: true
+  decompose_object_error_threshold: 0.0
+  coacd:
+    threshold: 0.05
+    max_convex_hull: -1
+    resolution: 10000
+    preprocess_mode: auto
+material:
+  gravity_compensation: 1.0
+pid:
+  enable_pid: false
+cameras: {}
+grasp_sites:
+  - id: negative_x_collar_plus_y_candidate
+    link: base_link
+    position: [-3.5324655374056944, 0.45318637253927563, -0.00015762734757251623]
+    quaternion: [0.5000000000000001, -0.5000000000000001, -0.5000000000000001, -0.5000000000000001]
+parameters:
+  calibration:
+    status: geometry_inferred_requires_validation
+    pending:
+      - contact_grasp
+      - finger_clearance
+      - initial_task_pose
+      - tcp
+      - dynamics
+  components:
+    variant: station_target
+    manipulator: null
+  grasp_site_status: candidate_not_contact_validated
+  grasp_region: negative-X annular collar, +Y tangent patch
+  asset_status: geometry_candidate
+  task_ready: false
+

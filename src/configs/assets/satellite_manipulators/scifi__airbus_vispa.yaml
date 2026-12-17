@@ -2,7 +2,7 @@ id: scifi__airbus_vispa
 kind: satellite_manipulator
 urdf: ../../../assets/registered_library/combinations/scifi__airbus_vispa.urdf
 components:
-  satellite: scifi
+  carrier: scifi
   manipulator: airbus_vispa
 links:
   base: base_link
@@ -59,7 +59,7 @@ cameras:
     mount_link: vispa_Link_0
 parameters:
   components:
-    satellite: scifi
+    carrier: scifi
     manipulator: airbus_vispa
   calibration:
     status: rotary_gripper_unvalidated

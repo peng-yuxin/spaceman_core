@@ -11,6 +11,8 @@ import scene_tool
 def test_available_ids_and_seeded_plan():
     ids=scene_tool.execute({'action':'list_assets'})
     assert len(ids['satellites'])==26 and len(ids['arms'])==2
+    assert ids['carrier_satellites']==ids['satellites']
+    assert ids['target_satellites']==ids['satellites']
     assert 'satellite_6' not in ids['satellites']
     request={'action':'plan_scene','seed':42}
     one=scene_tool.execute(request);two=scene_tool.execute(request)

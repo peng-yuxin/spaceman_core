@@ -156,12 +156,16 @@ class SatelliteManipulator(Manipulator):
 
     def control_gripper(self, gripper_value):
         """
-        Control the gripper with force commands.
+        Control the gripper with a normalized opening command.
         Args:
             gripper_value: in range [0, 1]
-                        1 to open gripper, 0 to close
+                        1 to open gripper, 0 to close. Coupled grippers use
+                        position targets; legacy grippers retain force control.
         """
         try:         
+            if self.gripper_coupling is not None:
+                return self._control_coupled_gripper(gripper_value)
+
             gripper_value = torch.as_tensor(gripper_value, dtype=self.datatype, device=self.device)
             if gripper_value.dim() == 0:
                 gripper_value = gripper_value.reshape(1)

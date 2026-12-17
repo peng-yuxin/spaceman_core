@@ -2,7 +2,7 @@ id: satellite_16__starlink_sldasm9
 kind: satellite_manipulator
 urdf: ../../../assets/registered_library/combinations/satellite_16__starlink_sldasm9.urdf
 components:
-  satellite: satellite_16
+  carrier: satellite_16
   manipulator: starlink_sldasm9
 links:
   base: base_link
@@ -83,18 +83,21 @@ cameras:
     - 1.0
 parameters:
   components:
-    satellite: satellite_16
+    carrier: satellite_16
     manipulator: starlink_sldasm9
   calibration:
-    status: rotary_gripper_unvalidated
+    status: three_finger_linkage_requires_validation
     pending:
-    - grasp_site
-    - initial_task_pose
-    - tcp
-    - pid
+    - linkage_direction_and_driver
+    - finger_gains_and_force_limits
+    - mass_center_of_mass_and_inertia
+    - swept_collision
+    - task_reachability
+    - tcp_contact_calibration
     - camera_extrinsics
   grasp_site_status: candidate_not_grasp_validated
-  asset_status: geometry_candidate
+  asset_status: three_finger_linkage_candidate
   task_ready: false
+  geometry_revision: starlink_three_finger_20261209
 manipulator:
   pid_apply_link: base_link

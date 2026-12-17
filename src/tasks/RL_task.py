@@ -57,6 +57,17 @@ def resolve_task_asset_specs(
         )
     if type(target_spec) is not SatelliteSpec:
         raise TypeError(f"{target_satellite_id!r} is not a satellite target")
+    if not target_spec.capabilities.can_be_grasped:
+        raise ValueError(
+            f"Satellite variant {target_spec.variant_id!r} cannot be grasped"
+        )
+    if manipulator_spec.carrier_variant_id:
+        carrier_spec = get_spec(manipulator_spec.carrier_variant_id)
+        if not carrier_spec.capabilities.can_host_manipulator:
+            raise ValueError(
+                f"Satellite variant {carrier_spec.variant_id!r} cannot host "
+                "a manipulator"
+            )
     return manipulator_spec, target_spec
 
 
@@ -183,6 +194,7 @@ class RLTask(Task):
         self.approach_alignment = None
         assert manipulator_spec.gripper is not None
         self.grasp_finger_link_names = manipulator_spec.gripper.contact_links
+        self.minimum_grasp_contacts = min(2, len(self.grasp_finger_link_names))
         self.env_step_count = None
         self.env_episode_return = None
         self.last_done_mask = None
@@ -402,19 +414,20 @@ class RLTask(Task):
             return False
 
         grasp_point_pos, _ = self._get_target_grasp_pose()
-        finger_a_contacts = self._get_contact_world_positions(self.grasp_finger_link_names[0])
-        finger_b_contacts = self._get_contact_world_positions(self.grasp_finger_link_names[1])
+        contacted_fingers = 0
+        for finger_link_name in self.grasp_finger_link_names:
+            finger_contacts = self._get_contact_world_positions(finger_link_name)
+            if any(
+                torch.norm(contact_pos - grasp_point_pos).item()
+                <= self.edge_contact_tolerance
+                for contact_pos in finger_contacts
+            ):
+                contacted_fingers += 1
 
-        has_finger_a_edge_contact = any(
-            torch.norm(contact_pos - grasp_point_pos).item() <= self.edge_contact_tolerance
-            for contact_pos in finger_a_contacts
+        self.edge_contact_active = (
+            self.minimum_grasp_contacts > 0
+            and contacted_fingers >= self.minimum_grasp_contacts
         )
-        has_finger_b_edge_contact = any(
-            torch.norm(contact_pos - grasp_point_pos).item() <= self.edge_contact_tolerance
-            for contact_pos in finger_b_contacts
-        )
-
-        self.edge_contact_active = has_finger_a_edge_contact and has_finger_b_edge_contact
         if self.edge_contact_active:
             self.edge_contact_hold_count += 1
         else:

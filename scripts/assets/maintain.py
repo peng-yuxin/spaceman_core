@@ -84,20 +84,84 @@ def bounds(path):
     return [lo.tolist(), hi.tolist()]
 
 
-def rebuild(root, satellite, xyz=None, rpy=None, apply=False):
+def _scale_vector_attribute(element, attribute, factor, default=None):
+    value = element.get(attribute, default)
+    if value is None:
+        return
+    vector = np.fromstring(value, sep=' ')
+    if vector.size != 3 or not np.isfinite(vector).all():
+        raise ValueError(f'Expected three finite values in {element.tag}.{attribute}')
+    element.set(attribute, ' '.join(map(str, vector * factor)))
+
+
+def scale_root_geometry(tree, factor):
+    """Uniformly scale the satellite body while leaving mount hardware unscaled."""
+    if not np.isfinite(factor) or factor <= 0:
+        raise ValueError('Geometry scale must be positive and finite')
+    joints = list(tree.findall('joint'))
+    child_links = {joint.find('child').get('link') for joint in joints}
+    roots = [link for link in tree.findall('link') if link.get('name') not in child_links]
+    if len(roots) != 1:
+        raise ValueError('URDF must have exactly one root link')
+    root = roots[0]
+    for container in [*root.findall('visual'), *root.findall('collision')]:
+        origin = container.find('origin')
+        if origin is not None:
+            _scale_vector_attribute(origin, 'xyz', factor, '0 0 0')
+        geometry = container.find('geometry')
+        mesh = geometry.find('mesh') if geometry is not None else None
+        box = geometry.find('box') if geometry is not None else None
+        if mesh is not None:
+            _scale_vector_attribute(mesh, 'scale', factor, '1 1 1')
+        elif box is not None:
+            _scale_vector_attribute(box, 'size', factor)
+        else:
+            raise ValueError('Root geometry must be a mesh or box')
+    inertial = root.find('inertial')
+    if inertial is not None and inertial.find('origin') is not None:
+        _scale_vector_attribute(inertial.find('origin'), 'xyz', factor, '0 0 0')
+    return root.get('name')
+
+
+def _scale_grasp_sites(sites, factor, root_link):
+    for site in sites or []:
+        if site.get('link', root_link) == root_link and 'position' in site:
+            position = np.asarray(site['position'], dtype=float)
+            if position.shape != (3,) or not np.isfinite(position).all():
+                raise ValueError('Grasp position must contain three finite values')
+            site['position'] = (position * factor).tolist()
+
+
+def rebuild(root, satellite, xyz=None, rpy=None, apply=False,
+            normalize_max_extent=None, runtime_scale=None):
     root = Path(root).resolve(); lib = root/'src/assets/registered_library'
     registry = load(lib/'registry.json'); catalog = load(lib/'catalog.json')
     sat = next(s for s in registry['satellites'] if s['satellite_id'] == satellite)
+    if not sat.get('capabilities',{}).get('can_host_manipulator',True):
+        raise ValueError(f'Satellite variant {satellite!r} cannot host a manipulator')
     cfg = load(lib/sat['mount_config'])
+    file = lib/sat['satellite_urdf']
+    source_bounds = bounds(file)
+    source_extent = np.ptp(np.asarray(source_bounds, dtype=float), axis=0)
+    geometry_scale = 1.0
+    if normalize_max_extent is not None:
+        target = float(normalize_max_extent)
+        if not np.isfinite(target) or target <= 0:
+            raise ValueError('normalize_max_extent must be positive and finite')
+        geometry_scale = target / float(source_extent.max())
+        cfg['mount_xyz_m'] = (np.asarray(cfg['mount_xyz_m'], dtype=float) * geometry_scale).tolist()
     for key, value in [('mount_xyz_m',xyz), ('mount_rpy_rad',rpy)]:
         if value is not None:
             if len(value) != 3 or not np.isfinite(value).all():
                 raise ValueError('Expected three finite coordinates')
             cfg[key] = list(map(float, value))
-    pairs = [p for p in registry['pairs'] if p['satellite_id'] == satellite]
+    pairs = [p for p in registry['pairs']
+             if p.get('carrier_variant_id',p.get('satellite_id')) == satellite]
     if not apply:
         return {'dry_run':True,'satellite':satellite,'mount':cfg,'pairs':[p['assembly'] for p in pairs],
-                'effect':'rewrite mount joint, regenerate assemblies/bounds/YAML; invalidate prior checks; keep grasp sites independent'}
+                'source_bounds_m':source_bounds,'geometry_scale':geometry_scale,
+                'normalize_max_extent_m':normalize_max_extent,
+                'effect':'scale root geometry and body-space grasp sites when requested; rewrite mount joint; regenerate assemblies/bounds/YAML; invalidate prior checks'}
     config_root = root/'src/configs/assets'
     satellite_config = config_root/'satellites'/(satellite+'.yaml')
     pair_configs = [
@@ -112,17 +176,35 @@ def rebuild(root, satellite, xyz=None, rpy=None, apply=False):
     for f in files:
         target = backup/f.relative_to(root); target.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(f,target)
     try:
-        file = lib/sat['satellite_urdf']; tree = ET.parse(file)
+        tree = ET.parse(file)
+        root_link = None
+        if normalize_max_extent is not None:
+            root_link = scale_root_geometry(tree, geometry_scale)
         joint = next(j for j in tree.findall('joint') if j.find('child').get('link') == cfg['mount_frame'])
         origin = joint.find('origin')
         if origin is None: origin = ET.SubElement(joint,'origin')
         origin.set('xyz',' '.join(map(str,cfg['mount_xyz_m']))); origin.set('rpy',' '.join(map(str,cfg['mount_rpy_rad'])))
         ET.indent(tree); tree.write(file,encoding='utf-8',xml_declaration=True)
         cfg['status'] = 'edited_needs_surface_support_and_reach_validation'; cfg['dynamics_ready'] = False
+        if normalize_max_extent is not None:
+            cfg['geometry_normalization'] = {
+                'basis':'zero_joint_visual_aabb_max_extent',
+                'target_m':float(normalize_max_extent),
+                'applied_scale':geometry_scale,
+                'source_bounds_m':source_bounds,
+            }
+            cfg['scale_status'] = f'normalized root geometry to {float(normalize_max_extent):g} m maximum visual AABB extent'
         cfg['surface_fit'] = {'status':'invalidated_by_rebuild','previous':cfg.get('surface_fit')}
         write(lib/sat['mount_config'],cfg)
         meta = catalog['satellites'][satellite]
+        if normalize_max_extent is not None:
+            _scale_grasp_sites(meta.get('grasp_sites'), geometry_scale, root_link)
+            sat['scale_status'] = cfg['scale_status']
         meta.update(mount_frame=cfg['mount_frame'],mount_xyz_m=cfg['mount_xyz_m'],mount_rpy_rad=cfg['mount_rpy_rad'],bounds_m=bounds(file),task_ready=False)
+        if normalize_max_extent is not None:
+            final_extent = np.ptp(np.asarray(meta['bounds_m'], dtype=float), axis=0)
+            if not np.isclose(final_extent.max(), float(normalize_max_extent), rtol=0, atol=1e-5):
+                raise ValueError(f'Normalized maximum extent is {final_extent.max()}, expected {normalize_max_extent}')
         for pair in pairs:
             for key in list(pair):
                 if 'check' in key or key == 'orientation_selection': pair.pop(key)
@@ -139,6 +221,10 @@ def rebuild(root, satellite, xyz=None, rpy=None, apply=False):
             conf = yaml.safe_load(f.read_text(encoding='utf-8'))
             if f == satellite_config:
                 conf['mount_site'] = {'link':cfg['mount_frame'],'position':[0,0,0],'euler':[0,0,0]}
+                if normalize_max_extent is not None:
+                    _scale_grasp_sites(conf.get('grasp_sites'), geometry_scale, root_link)
+            if runtime_scale is not None:
+                conf.setdefault('morph', {})['scale'] = float(runtime_scale)
             conf.setdefault('parameters',{}).update(task_ready=False,geometry_revision=stamp,
                 calibration={'status':'edited_requires_validation','pending':['surface_support','collision','task_reachability','grasp_site','tcp','dynamics']})
             f.write_text(yaml.safe_dump(conf,sort_keys=False),encoding='utf-8')
@@ -147,11 +233,15 @@ def rebuild(root, satellite, xyz=None, rpy=None, apply=False):
     except Exception:
         for f in files: shutil.copy2(backup/f.relative_to(root),f)
         raise
-    return {'satellite':satellite,'backup':str(backup),'status':'rebuilt_requires_validation','pairs':len(pairs)}
+    return {'satellite':satellite,'backup':str(backup),'status':'rebuilt_requires_validation','pairs':len(pairs),
+            'geometry_scale':geometry_scale,'bounds_m':catalog['satellites'][satellite]['bounds_m']}
 
 
 if __name__ == '__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root',type=Path,default=ROOT);p.add_argument('--satellite',required=True)
     p.add_argument('--xyz',nargs=3,type=float);p.add_argument('--rpy',nargs=3,type=float);p.add_argument('--apply',action='store_true')
-    a=p.parse_args(); print(json.dumps(rebuild(a.root,a.satellite,a.xyz,a.rpy,a.apply),ensure_ascii=False,indent=2))
+    p.add_argument('--normalize-max-extent',type=float)
+    p.add_argument('--runtime-scale',type=float)
+    a=p.parse_args(); print(json.dumps(rebuild(a.root,a.satellite,a.xyz,a.rpy,a.apply,
+        a.normalize_max_extent,a.runtime_scale),ensure_ascii=False,indent=2))

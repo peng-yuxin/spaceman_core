@@ -1,0 +1,18 @@
+{
+ "source": "/data/Yanhan/genesis/spaceman_core",
+ "source_commit": "e042566",
+ "sim_dt": 0.003,
+ "substeps": 10,
+ "physics_steps_per_control": 7,
+ "constraint_timeconst": 0.01,
+ "starlink_kp": [4500,4500,3500,3500,2000,2000],
+ "starlink_kv": [450,450,350,350,200,200],
+ "starlink_force": [87,87,87,87,12,12],
+ "source_smooth_factor_reference_only": 0.3,
+ "max_joint_change": 0.05,
+ "teleop_velocity_rad_s": 0.25,
+ "teleop_acceleration_rad_s2": 0.5,
+ "teleop_filter_tau_s": 0.15,
+ "scale": 1.0,
+ "notes": "Scene, six-axis PD and force limits from pengyuxin source; max joint-change norm .05 reused. Source IK smoothing .3 is recorded for reference; teleop uses a time-based .15 s filter instead. Velocity/acceleration/tau are new slow teleop limits, not source parameters. New three-finger gains and target mass are not copied."
+}

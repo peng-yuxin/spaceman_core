@@ -57,3 +57,20 @@ def test_failed_rebuild_restores_owned_files(tmp_path):
     with pytest.raises(ValueError,match='primitive unsupported'):
         rebuild(tmp_path,'s',[0,0,6],[0,0,0],True)
     assert before=={n:(lib/n).read_bytes() for n in owned}
+
+
+def test_normalize_extent_scales_body_mount_and_grasp_but_not_arm(tmp_path):
+    lib=fixture(tmp_path)
+    result=rebuild(tmp_path,'s',apply=True,normalize_max_extent=4,runtime_scale=1)
+    assert result['geometry_scale']==pytest.approx(2)
+    assert [value for row in result['bounds_m'] for value in row]==pytest.approx([-2,-2,-2,2,2,2])
+    sat=ET.parse(lib/'sat.urdf')
+    assert sat.find("link[@name='body']/visual/geometry/box").get('size')=='4.0 4.0 4.0'
+    assert sat.find("joint[@name='fixed']/origin").get('xyz')=='0.0 0.0 2.0'
+    pair=ET.parse(lib/'pair.urdf')
+    assert pair.find("link[@name='arm_root']/visual/geometry/box").get('size')=='1 1 1'
+    catalog=json.loads((lib/'catalog.json').read_text())
+    assert catalog['satellites']['s']['grasp_sites'][0]['position']==[18,16,14]
+    sat_config=yaml.safe_load((tmp_path/'src/configs/assets/satellites/s.yaml').read_text())
+    pair_config=yaml.safe_load((tmp_path/'src/configs/assets/satellite_manipulators/s__a.yaml').read_text())
+    assert sat_config['morph']['scale']==pair_config['morph']['scale']==1

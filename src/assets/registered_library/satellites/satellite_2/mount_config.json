@@ -2,12 +2,12 @@
   "candidate_id": "A_upper_plus_x",
   "satellite_id": "satellite_2",
   "parent_link": "base_link",
-  "status": "static_geometry_screened_task_and_dynamics_unvalidated",
+  "status": "edited_needs_surface_support_and_reach_validation",
   "mount_frame": "A_upper_plus_x_mount",
   "mount_xyz_m": [
-    1.21,
+    0.5359317904993911,
     0.0,
-    6.0
+    2.6575130107407823
   ],
   "mount_rpy_rad": [
     -1.5707963267948966,
@@ -76,5 +76,28 @@
   "symmetry_equivalent_candidate": "B_upper_minus_x",
   "selection": "A canonical; B equivalent by user confirmation; C not selected",
   "arm_adapter_contract": "arm-specific; read pairs registry, do not assume one arm adapter for all arms",
-  "mount_ready": "geometry_candidate"
+  "mount_ready": "geometry_candidate",
+  "dynamics_ready": false,
+  "geometry_normalization": {
+    "basis": "zero_joint_visual_aabb_max_extent",
+    "target_m": 8.0,
+    "applied_scale": 0.4429188351234637,
+    "source_bounds_m": [
+      [
+        -1.21,
+        -9.030999999999999,
+        -0.355
+      ],
+      [
+        1.24,
+        9.030999999999999,
+        7.455
+      ]
+    ]
+  },
+  "scale_status": "normalized root geometry to 8 m maximum visual AABB extent",
+  "surface_fit": {
+    "status": "invalidated_by_rebuild",
+    "previous": null
+  }
 }

@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!-- Geometry-only target variant. Dynamic mass/inertia and contact grasp are not calibrated. -->
+<robot name="station_target">
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/model.stl" scale="0.9507077658173477 0.9507077658173477 0.9507077658173477"/>
+      </geometry>
+      <material name="silver"><color rgba="0.7 0.72 0.75 1"/></material>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="meshes/model.stl" scale="0.9507077658173477 0.9507077658173477 0.9507077658173477"/>
+      </geometry>
+    </collision>
+  </link>
+</robot>

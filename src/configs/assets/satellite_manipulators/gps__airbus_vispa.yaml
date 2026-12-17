@@ -2,7 +2,7 @@ id: gps__airbus_vispa
 kind: satellite_manipulator
 urdf: ../../../assets/registered_library/combinations/gps__airbus_vispa.urdf
 components:
-  satellite: gps
+  carrier: gps
   manipulator: airbus_vispa
 links:
   base: base_link
@@ -34,7 +34,7 @@ parameters:
     - pid
     - camera_extrinsics
   components:
-    satellite: gps
+    carrier: gps
     manipulator: airbus_vispa
   grasp_site_status: candidate_not_grasp_validated
   asset_status: geometry_candidate

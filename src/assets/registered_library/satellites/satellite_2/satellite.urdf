@@ -2,23 +2,23 @@
 <robot name="A_upper_plus_x">
   <link name="base_link">
     <inertial>
-      <origin xyz="0 0 -0.029031273" rpy="0 0 0" />
+      <origin xyz="0.0 0.0 -0.012858497619311264" rpy="0 0 0" />
       <mass value="21.782594" />
       <inertia ixx="1.0564574" iyy="0.94781648" izz="0.2101786" ixy="0" ixz="2.310708e-13" iyz="-6.8461865e-12" />
     </inertial>
     <visual>
-      <origin xyz="0 0 -0.355" rpy="0 0 0" />
+      <origin xyz="0.0 0.0 -0.15723618646882961" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/part_001_solid_001.stl" scale="0.011 0.011 0.011" />
+        <mesh filename="meshes/part_001_solid_001.stl" scale="0.0048721071863581005 0.0048721071863581005 0.0048721071863581005" />
       </geometry>
       <material name="satellite_body_color">
         <color rgba="0.65 0.72 0.8 1" />
       </material>
     </visual>
     <collision>
-      <origin xyz="0 0 -0.355" rpy="0 0 0" />
+      <origin xyz="0.0 0.0 -0.15723618646882961" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/part_001_solid_001.stl" scale="0.011 0.011 0.011" />
+        <mesh filename="meshes/part_001_solid_001.stl" scale="0.0048721071863581005 0.0048721071863581005 0.0048721071863581005" />
       </geometry>
     </collision>
   </link>
@@ -26,7 +26,7 @@
   <joint name="satellite_mount_fixed" type="fixed">
     <parent link="base_link" />
     <child link="A_upper_plus_x_mount" />
-    <origin xyz="1.21 0.0 6.0" rpy="-1.5707963267948966 0.0 -1.5707963267948966" />
+    <origin xyz="0.5359317904993911 0.0 2.6575130107407823" rpy="-1.5707963267948966 0.0 -1.5707963267948966" />
   </joint>
   <link name="concept_mount_pad">
     <visual>

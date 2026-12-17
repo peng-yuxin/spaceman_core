@@ -1,6 +1,6 @@
 # Historical library notes
 
-These notes describe an earlier gripper revision. For current operation use `.agents/skills/spaceman-asset-pair/SKILL.md` and `docs/asset-pairs/README.md` at repository root. Current arms have four rotary finger joints. JSON reports beside this document are historical snapshots; inspect current registry status and revisions before applying them.
+These notes describe an earlier gripper revision. For current operation use `.agents/skills/spaceman-asset-pair/SKILL.md` and `docs/asset-pairs/README.md` at repository root. VISPA has four rotary gripper joints; Starlink has a seven-joint three-finger linkage driven by one logical opening command. JSON reports beside this document are historical snapshots; inspect current registry status and revisions before applying them.
 
 # VISPA + Starlink 原始夹爪（2026-11-05）
 

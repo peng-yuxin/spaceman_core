@@ -1,4 +1,9 @@
 kind: satellite
+family_id: solidworks_satellite
+variant_id: solidworks_satellite
+capabilities:
+  can_be_grasped: true
+  can_host_manipulator: true
 links:
   base: base_link
 morph:
@@ -46,7 +51,7 @@ mount_site:
   - 0.0
 parameters:
   components:
-    satellite: solidworks_satellite
+    variant: solidworks_satellite
     manipulator: null
   calibration:
     status: inspection_only

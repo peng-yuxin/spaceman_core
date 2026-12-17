@@ -28,7 +28,17 @@ python src/test/random_registered_pair_test.py --seed 42 --count 2 --render --ou
 
 Python callers add `src` to their import path. Call `make_scene_plan(...)`, initialize Genesis, then `build_scene_entities(scene, plan)`, `scene.build()`, `apply_initial_pose(entities, plan)`. Topology changes require a new scene/process, not live hot swapping. The API does not import Genesis until scene construction.
 
-The current library has 27 satellite registrations and two arms (Starlink, VISPA), with 54 precomposed URDFs. `satellite_6` is incomplete and excluded by default: random selection has 26 eligible satellites. `catch01` has 12 unmeshed CAD faces. Both arms now have Kinova JACO articulated two-finger hands at 2× source geometry scale, approximately 0.217 m palm width; arm and satellite scales stay unchanged. Each has six arm and four revolute finger joints, no prismatic finger joint or mimic. Public command 1=open, 0=curl; proximal angles `1-command`, distal angles `.65*(1-command)` radians. Resolve all joint indices by name.
+The current library has 28 satellite-variant registrations and two arms (Starlink, VISPA), with 54 precomposed URDFs. The `station` family has separate carrier and target variants. `satellite_6` is incomplete and excluded by default. `catch01` has 12 unmeshed CAD faces. VISPA has a Kinova JACO articulated two-finger hand with four rotary joints. Starlink has a CAD-derived three-finger hand with seven physical joints (three fingers, three follower rods and one common slider) reduced to one nonlinear opening command. Public command 1=open and 0=closed. Resolve all joint indices by name; do not independently actuate Starlink's follower joints.
+
+Satellite configs are role-aware: `family_id` groups physical designs,
+`variant_id` identifies concrete geometry, and `can_be_grasped` /
+`can_host_manipulator` independently gate target and carrier selection. The
+initial migration keeps every existing satellite dual-use and preserves IDs.
+Classify one existing variant with
+`python scripts/assets/set_satellite_capabilities.py --satellite <id>
+--can-host-manipulator false --apply`; omit `--apply` for a dry-run. The command
+synchronizes YAML, catalog and registry while preserving inactive metadata and
+derived files for reversible classification.
 
 ## Maintain models and mounts
 
@@ -44,7 +54,7 @@ The rebuild synchronizes mount JSON, URDF frame, composed URDFs, bounds, catalog
 
 ## Evidence and boundaries
 
-Plans are separated inspection poses with fixed roots and collisions disabled, not a reachable capture scene. `task_ready=false` is deliberate; the API rejects task/training use. Grasp sites are body-surface candidates, not confirmed handles. TCP, control gains, scaled inertia and free-floating dynamics remain uncalibrated. Old eight-joint checkpoints cannot be reused unchanged with the new ten-joint state.
+Plans are separated inspection poses with fixed roots and collisions disabled, not a reachable capture scene. `task_ready=false` is deliberate; the API rejects task/training use. Grasp sites are body-surface candidates, not confirmed handles. TCP, control gains, scaled inertia and free-floating dynamics remain uncalibrated. VISPA has ten configured joints; Starlink has thirteen physical/configured joints but exposes one policy-level gripper command. Old checkpoints cannot be reused unchanged without adapting the named state and actuator contract.
 
 Use CPU, one scene at a time, through `safe_run.py`: 8 GiB child-tree RSS cap, 240 s limit, two threads, GPUs disabled, stop if host available RAM is below 16 GiB. It only stops its own child tree. The RSS watcher is polling, not a kernel hard memory limit; do not promise zero overshoot. Stop a batch after the first failure and inspect its log before retrying. Do not launch PPO/VLA or modify other users' code as part of inspection.
 

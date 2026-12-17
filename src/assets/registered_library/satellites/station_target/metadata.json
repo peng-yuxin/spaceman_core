@@ -1,0 +1,39 @@
+{
+  "asset": "station_target",
+  "units": "meter",
+  "triangles": 166567,
+  "bounds_m": [
+    [
+      -4.090616703033447,
+      -4.460915565490723,
+      -4.129268646240234
+    ],
+    [
+      1.9823373556137085,
+      3.9538679122924805,
+      4.254864692687988
+    ]
+  ],
+  "extent_m": [
+    6.072954058647156,
+    8.414783477783203,
+    8.384133338928223
+  ],
+  "physics_calibrated": false,
+  "registered_scale": 0.9507077658173477,
+  "registered_bounds_m": [
+    [-3.888981066556054, -4.241027070767515, -3.925727769126677],
+    [1.884623518451778, 3.758972929232485, 4.045132905840513]
+  ],
+  "mount_pose": null,
+  "grasp_points": [
+    {
+      "id": "negative_x_collar_plus_y_candidate",
+      "position_m": [-3.5324655374056944, 0.45318637253927563, -0.00015762734757251623],
+      "normal": [0.0, 1.0, 0.0],
+      "source": "midpoint of the +Y tangent patch on the modified negative-X annular collar; inferred from STL",
+      "status": "candidate_not_contact_validated"
+    }
+  ],
+  "collision": "full triangle mesh; convex decomposition required before dynamic grasp evaluation"
+}

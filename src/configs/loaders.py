@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -10,6 +11,7 @@ import yaml
 from configs.schema import (
     CameraSpec,
     CameraChannelSpec,
+    GripperCouplingSpec,
     GripperSpec,
     GraspSiteSpec,
     IKSpec,
@@ -22,6 +24,7 @@ from configs.schema import (
     PIDSpec,
     PoseSpec,
     SatelliteManipulatorSpec,
+    SatelliteCapabilitiesSpec,
     SatelliteSpec,
     TCPSpec,
 )
@@ -61,16 +64,22 @@ def _load_yaml_with_extends(
         raw = _deep_merge(parent, override)
 
     components = _mapping(raw.get("components", {}), "components")
-    satellite_id = str(components.get("satellite", "")).strip()
-    if satellite_id:
+    carrier_id = str(components.get("carrier", "")).strip()
+    legacy_satellite_id = str(components.get("satellite", "")).strip()
+    if carrier_id and legacy_satellite_id and carrier_id != legacy_satellite_id:
+        raise ValueError(
+            "components.carrier and legacy components.satellite must agree"
+        )
+    carrier_id = carrier_id or legacy_satellite_id
+    if carrier_id:
         satellite_path = _component_path(
-            config_path, satellite_id, component_paths
+            config_path, carrier_id, component_paths
         )
         satellite_raw = _load_yaml_with_extends(
             satellite_path, (*loading, config_path), component_paths
         )
         if satellite_raw.get("kind") != "satellite":
-            raise ValueError(f"Component {satellite_id!r} must have kind 'satellite'")
+            raise ValueError(f"Component {carrier_id!r} must have kind 'satellite'")
     manipulator_id = str(components.get("manipulator", "")).strip()
     if manipulator_id:
         manipulator_path = _component_path(
@@ -83,11 +92,22 @@ def _load_yaml_with_extends(
             raise ValueError(
                 f"Component {manipulator_id!r} must have kind 'manipulator'"
             )
-        inherited = {
+        inherited = deepcopy({
             key: manipulator_raw[key]
             for key in ("material", "manipulator", "pid", "cameras")
             if key in manipulator_raw
-        }
+        })
+        inherited_gripper = inherited.get("manipulator", {}).get("gripper", {})
+        inherited_coupling = inherited_gripper.get("coupling", {})
+        if inherited_coupling:
+            coupling_path = Path(str(inherited_coupling.get("kinematics", "")))
+            if not coupling_path.is_absolute():
+                arm_urdf = Path(str(manipulator_raw.get("urdf", "")))
+                if not arm_urdf.is_absolute():
+                    arm_urdf = manipulator_path.parent / arm_urdf
+                inherited_coupling["kinematics"] = str(
+                    (arm_urdf.resolve().parent / coupling_path).resolve()
+                )
         raw = _deep_merge(inherited, raw)
     return raw
 
@@ -117,6 +137,12 @@ def _tuple(data: Any, field_name: str) -> tuple[Any, ...]:
     if not isinstance(data, (list, tuple)):
         raise ValueError(f"{field_name} must be a list")
     return tuple(data)
+
+
+def _boolean(data: Any, field_name: str) -> bool:
+    if type(data) is not bool:
+        raise ValueError(f"{field_name} must be true or false")
+    return data
 
 
 def load_asset_spec(
@@ -161,7 +187,7 @@ def load_asset_spec(
     known_keys = {
         "id", "kind", "urdf", "links", "morph", "material", "pid",
         "cameras", "grasp_sites", "mount_site", "parameters", "manipulator",
-        "components",
+        "components", "family_id", "variant_id", "capabilities",
     }
     unknown = sorted(set(raw) - known_keys)
     if unknown:
@@ -205,9 +231,15 @@ def load_asset_spec(
         raise ValueError(f"Asset kind {kind!r} must not define satellite grasp_sites")
     if kind != "satellite" and raw.get("mount_site") is not None:
         raise ValueError(f"Asset kind {kind!r} must not define a satellite mount_site")
+    if kind != "satellite" and any(
+        key in raw for key in ("family_id", "variant_id", "capabilities")
+    ):
+        raise ValueError(
+            f"Asset kind {kind!r} must not define satellite role metadata"
+        )
     mount_site = None
-    if kind == "satellite":
-        mount_raw = _mapping(raw.get("mount_site", {}), "mount_site")
+    if kind == "satellite" and raw.get("mount_site") is not None:
+        mount_raw = _mapping(raw["mount_site"], "mount_site")
         mount_site = MountSiteSpec(
             link=str(mount_raw.get("link", "")),
             position=_tuple(mount_raw.get("position", ()), "mount_site.position"),
@@ -216,7 +248,31 @@ def load_asset_spec(
             ),
         )
     if kind == "satellite":
-        return SatelliteSpec(**common, mount_site=mount_site)
+        capabilities_raw = _mapping(raw.get("capabilities", {}), "capabilities")
+        unknown_capabilities = sorted(
+            set(capabilities_raw) - {"can_be_grasped", "can_host_manipulator"}
+        )
+        if unknown_capabilities:
+            raise ValueError(
+                f"Unknown satellite capabilities in {config_path}: "
+                f"{unknown_capabilities}"
+            )
+        return SatelliteSpec(
+            **common,
+            family_id=str(raw.get("family_id", asset_id)).strip(),
+            variant_id=str(raw.get("variant_id", asset_id)).strip(),
+            capabilities=SatelliteCapabilitiesSpec(
+                can_be_grasped=_boolean(
+                    capabilities_raw.get("can_be_grasped", True),
+                    "capabilities.can_be_grasped",
+                ),
+                can_host_manipulator=_boolean(
+                    capabilities_raw.get("can_host_manipulator", True),
+                    "capabilities.can_host_manipulator",
+                ),
+            ),
+            mount_site=mount_site,
+        )
     if kind not in {"manipulator", "satellite_manipulator"}:
         raise ValueError(
             f"Unsupported asset kind {kind!r}; expected 'satellite', "
@@ -235,6 +291,22 @@ def load_asset_spec(
     reference_raw = _mapping(
         manipulator.get("reference_pose", {}), "manipulator.reference_pose"
     )
+    coupling_raw = _mapping(
+        gripper_raw.get("coupling", {}), "manipulator.gripper.coupling"
+    )
+    coupling = None
+    if coupling_raw:
+        coupling_path = Path(str(coupling_raw.get("kinematics", "")))
+        if not coupling_path.is_absolute():
+            # Coupling data belongs to the URDF asset, so resolving it beside
+            # the URDF also works when a satellite-manipulator YAML inherits
+            # this gripper block from its standalone manipulator component.
+            coupling_path = urdf.parent / coupling_path
+        coupling = GripperCouplingSpec(
+            coupling_type=str(coupling_raw.get("type", "")),
+            kinematics=coupling_path.resolve(),
+            logical_dofs=int(coupling_raw.get("logical_dofs", 1)),
+        )
     manipulator_common = dict(
         **common,
         manipulator_base_link=str(manipulator.get("base_link", "")),
@@ -279,11 +351,19 @@ def load_asset_spec(
             closed_position=float(gripper_raw.get("closed_position", 0.0)),
             force_scale=float(gripper_raw.get("force_scale", 1.0)),
             contact_links=tuple(gripper_raw.get("contact_links", ())),
+            coupling=coupling,
         ),
     )
     if kind == "manipulator":
         return ManipulatorSpec(**manipulator_common)
-    return SatelliteManipulatorSpec(**manipulator_common)
+    components = _mapping(raw.get("components", {}), "components")
+    carrier_variant_id = str(
+        components.get("carrier", components.get("satellite", ""))
+    ).strip()
+    return SatelliteManipulatorSpec(
+        **manipulator_common,
+        carrier_variant_id=carrier_variant_id or None,
+    )
 
 
 def _load_pid(data: Any) -> PIDSpec:

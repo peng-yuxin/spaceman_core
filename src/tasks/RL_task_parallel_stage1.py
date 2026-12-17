@@ -38,11 +38,232 @@ from tasks.RL_task_parallel import (  # noqa: E402
     VecEnvStepReturn,
     VecMonitor,
     _as_batched_tensor,
+    disable_scene_camera_recording,
     gym,
     resolve_training_device,
     spaces,
 )
 from utils.utils import as_rotation_matrix  # noqa: E402
+
+
+def _slow_zone_proximity_weight(
+    goal_error: torch.Tensor,
+    slow_zone_radius: float,
+    goal_band_radius: float,
+) -> torch.Tensor:
+    """Ramp continuously from zero at the slow-zone edge to one at the goal band."""
+    ramp_width = max(float(slow_zone_radius) - float(goal_band_radius), 1e-6)
+    return torch.clamp(
+        (float(slow_zone_radius) - goal_error) / ramp_width,
+        min=0.0,
+        max=1.0,
+    )
+
+
+def _goal_precision_reward(
+    goal_error: torch.Tensor,
+    precision_radius: float,
+    goal_band_radius: float,
+    reward_scale: float,
+) -> torch.Tensor:
+    """Give a monotonic final-position signal without changing far approach.
+
+    The normalized closeness is zero at ``precision_radius`` and reaches one
+    at the goal band (then continues slightly above one inside the band).  It
+    is multiplied by the same smooth proximity gate, so the policy gets a
+    useful gradient through the common ``5--10 cm`` deadband without creating
+    a negative reward wall that would discourage entering the precision zone.
+    """
+    proximity = _slow_zone_proximity_weight(
+        goal_error, precision_radius, goal_band_radius
+    )
+    normalized_closeness = torch.clamp(
+        (float(precision_radius) - goal_error)
+        / max(float(precision_radius) - float(goal_band_radius), 1e-6),
+        min=0.0,
+        max=1.5,
+    )
+    return float(reward_scale) * proximity * normalized_closeness
+
+
+def _desired_closing_speed(
+    goal_error: torch.Tensor,
+    speed_gain: float,
+    cruise_speed: float = 0.58,
+    slow_zone_radius: float = 0.33,
+    goal_band_radius: float = 0.05,
+    braking_accel: float = 0.10,
+    precision_speed: float = 0.08,
+    terminal_braking_accel: float = 0.10,
+) -> torch.Tensor:
+    """Nominal range-rate profile validated by the long-range PID test.
+
+    ``slow_zone_radius`` is the end of the main braking segment (0.33 m), not
+    its start.  The kinematic square-root curve starts braking at about 2 m,
+    reaches the 0.08 m/s precision speed at 0.33 m, then continuously brakes
+    to zero over the final 3.2 cm.  ``speed_gain`` and ``goal_band_radius`` are
+    retained for compatibility with earlier checkpoints/configuration code.
+    """
+    del speed_gain, goal_band_radius
+    error = torch.clamp(goal_error, min=0.0)
+    cruise_speed = float(cruise_speed)
+    braking_accel = float(braking_accel)
+    precision_speed = float(precision_speed)
+    brake_end_error = float(slow_zone_radius)
+    terminal_braking_accel = float(terminal_braking_accel)
+    brake_start_error = brake_end_error + (
+        cruise_speed**2 - precision_speed**2
+    ) / (2.0 * braking_accel)
+    final_brake_start_error = precision_speed**2 / (
+        2.0 * terminal_braking_accel
+    )
+    terminal_speed = torch.sqrt(
+        torch.clamp(2.0 * terminal_braking_accel * error, min=0.0)
+    )
+    main_braking_speed = torch.sqrt(
+        torch.clamp(
+            precision_speed**2
+            + 2.0 * braking_accel * (error - brake_end_error),
+            min=0.0,
+        )
+    )
+    return torch.where(
+        error < final_brake_start_error,
+        terminal_speed,
+        torch.where(
+            error < brake_end_error,
+            torch.full_like(error, precision_speed),
+            torch.where(
+                error < brake_start_error,
+                torch.clamp(main_braking_speed, max=cruise_speed),
+                torch.full_like(error, cruise_speed),
+            ),
+        ),
+    )
+
+
+def _closing_speed_hard_cap(goal_error: torch.Tensor) -> torch.Tensor:
+    """Hard axial envelope: 0.60 m/s cruise, 0.15 m/s² main braking."""
+    return _desired_closing_speed(
+        goal_error,
+        speed_gain=0.0,
+        cruise_speed=0.60,
+        slow_zone_radius=0.33,
+        braking_accel=0.15,
+        precision_speed=0.10,
+        terminal_braking_accel=0.10,
+    )
+
+
+def _distance_interpolated_limit(
+    goal_error: torch.Tensor,
+    knots: Sequence[tuple[float, float]],
+) -> torch.Tensor:
+    """Linearly interpolate a distance-dependent scalar corridor."""
+    result = torch.full_like(goal_error, float(knots[-1][1]))
+    result = torch.where(
+        goal_error <= float(knots[0][0]),
+        torch.full_like(goal_error, float(knots[0][1])),
+        result,
+    )
+    for (lower_x, lower_y), (upper_x, upper_y) in zip(knots, knots[1:]):
+        fraction = torch.clamp(
+            (goal_error - float(lower_x)) / max(float(upper_x - lower_x), 1e-6),
+            min=0.0,
+            max=1.0,
+        )
+        interpolated = float(lower_y) + fraction * float(upper_y - lower_y)
+        in_segment = (goal_error > float(lower_x)) & (
+            goal_error <= float(upper_x)
+        )
+        result = torch.where(in_segment, interpolated, result)
+    return result
+
+
+def _speed_tracking_gate(
+    attitude_error: torch.Tensor,
+    lateral_speed: torch.Tensor,
+    attitude_limit: torch.Tensor,
+    lateral_speed_limit: torch.Tensor,
+) -> torch.Tensor:
+    """Smoothly remove the high-speed incentive when alignment is poor."""
+    attitude_ratio = attitude_error / torch.clamp(attitude_limit, min=1e-6)
+    lateral_ratio = lateral_speed / torch.clamp(lateral_speed_limit, min=1e-6)
+    attitude_gate = torch.clamp(1.0 - attitude_ratio.square(), min=0.0, max=1.0)
+    lateral_gate = torch.clamp(1.0 - lateral_ratio.square(), min=0.0, max=1.0)
+    return attitude_gate * lateral_gate
+
+
+def _first_goal_band_entry(
+    entered_goal_band: torch.Tensor,
+    previously_entered_goal_band: torch.Tensor,
+) -> torch.Tensor:
+    """Allow the sparse entry bonus at most once in each episode."""
+    return entered_goal_band & (~previously_entered_goal_band)
+
+
+def _dense_speed_tracking_reward(
+    closing_speed: torch.Tensor,
+    desired_speed: torch.Tensor,
+    gate: torch.Tensor,
+    reward_scale: float = 0.5,
+    normalization_floor: float = 0.10,
+) -> torch.Tensor:
+    """Broad quadratic score relative to rest, with a safety-gated optimum.
+
+    r = scale * (2*g*v*v_ref - v**2) / max(v_ref, floor)**2.
+    Rest always scores zero; reducing the gate cannot improve the score for
+    forward motion. With a closed gate, all motion is penalized rather than
+    letting the policy evade a tracking penalty by losing alignment. The
+    floor keeps terminal gradients finite; overspeed costs remain separate.
+    """
+    normalizer = torch.clamp(desired_speed, min=float(normalization_floor))
+    return float(reward_scale) * (
+        2.0 * gate * closing_speed * desired_speed - closing_speed.square()
+    ) / normalizer.square()
+
+
+def _lateral_position_reward(
+    lateral_error: torch.Tensor,
+    goal_error: torch.Tensor,
+    reward_scale: float = 0.15,
+    near_goal_multiplier: float = 3.0,
+    slow_zone_radius: float = 0.80,
+    goal_band_radius: float = 0.05,
+) -> torch.Tensor:
+    """Guide position onto the fixed docking axis, continuously stronger nearby."""
+    proximity = _slow_zone_proximity_weight(
+        goal_error, slow_zone_radius, goal_band_radius
+    )
+    weight = 1.0 + (float(near_goal_multiplier) - 1.0) * proximity
+    return -float(reward_scale) * weight * lateral_error.square()
+
+
+def _camera_shaping_reward(
+    camera_visible: torch.Tensor,
+    camera_center_error: torch.Tensor,
+    center_reward_scale: float,
+    edge_penalty_scale: float,
+    out_of_view_penalty: float,
+) -> torch.Tensor:
+    """Give a bounded, continuous incentive to keep the target in view.
+
+    ``camera_center_error`` is zero at the image centre and one at the edge
+    of the view (values outside the view are clamped by the metric update).
+    Keeping this term small and bounded prevents a lost camera target from
+    overwhelming the distance and pose rewards over a long episode.
+    """
+    visible = camera_visible.to(dtype=camera_center_error.dtype)
+    edge_error = torch.clamp(camera_center_error, min=0.0, max=1.0)
+    visible_reward = visible * (
+        float(center_reward_scale) * (1.0 - edge_error)
+        - float(edge_penalty_scale) * edge_error.square()
+    )
+    return visible_reward - (~camera_visible).to(camera_center_error.dtype) * float(
+        out_of_view_penalty
+    )
+
+
 class ParallelStage1BaseTask(ParallelRLTask):
     """Batched stage-1 task for base-only target alignment."""
 
@@ -63,6 +284,9 @@ class ParallelStage1BaseTask(ParallelRLTask):
         enable_target_relative_obs: Optional[bool] = None,
         target_position_noise: bool | None = None,
         target_position_noise_range=None,
+        timing_profile: bool = False,
+        timing_profile_interval: int = 100,
+        enable_camera_recording: bool = True,
     ):
         super().__init__(
             target_asset_name=target_asset_name,
@@ -80,24 +304,30 @@ class ParallelStage1BaseTask(ParallelRLTask):
             target_position_noise=target_position_noise,
             target_position_noise_range=target_position_noise_range,
         )
+        if not enable_camera_recording:
+            self.scene_spec = disable_scene_camera_recording(self.scene_spec)
         self.task_name = "RL_task_parallel_stage1"
         self.enable_target_relative_obs = (not self.enable_visual_obs) and (
             True if enable_target_relative_obs is None else bool(enable_target_relative_obs)
         )
+        self.configure_timing_profile(timing_profile, timing_profile_interval)
 
         self.base_control_decimation = 10
         self.control_dt = self.control_dt * self.base_control_decimation
-        # The validated 5 m PID trajectory settles after about 423 policy steps.
-        # Keep the full 21 s / 700-step horizon used by the feasibility test so
-        # exploration still has time to brake and hold the final pose.
-        self.max_steps = 700
+        # Match the validated 10 m envelope run: 900 policy steps at 30 ms is
+        # 27 s, including enough margin for the final one-second stable hold.
+        self.max_steps = 900
         self.base_goal_threshold = 1.1
         self.reward_base_goal_threshold = None
         self.base_goal_band = 0.05
+        self.base_axial_position_band = 0.04
+        self.base_lateral_position_band = 0.03
         self.base_attitude_band = 0.03
         self.base_stop_speed_threshold = 0.025
-        self.base_stop_angular_speed_threshold = 0.05
-        self.success_hold_steps = 12
+        self.base_stop_axial_speed_threshold = 0.020
+        self.base_stop_lateral_speed_threshold = 0.010
+        self.base_stop_angular_speed_threshold = 0.010
+        self.success_hold_steps = 34
         self.base_goal_hold_count = None
         self.target_dock_dir_local = torch.tensor(
             [-1.0, 0.0, 0.0], dtype=self.datatype, device=self.device
@@ -113,12 +343,24 @@ class ParallelStage1BaseTask(ParallelRLTask):
         self.base_angular_velocity = None
         self.base_linear_speed = None
         self.base_angular_speed = None
+        self.desired_closing_speed = None
+        self.hard_closing_speed_cap = None
+        self.closing_speed = None
+        self.closing_speed_overspeed = None
+        self.lateral_speed = None
+        self.lateral_speed_limit = None
+        self.angular_speed_limit = None
+        self.speed_tracking_gate = None
+        self.dock_axial_position_error = None
+        self.dock_lateral_position_error = None
+        self.base_axial_speed = None
+        self.base_lateral_speed = None
         self.base_to_target_dir_nominal = None
         self.episode_start_base_quat = None
         self.env_failed = None
 
-        # Fixed curriculum start copied from stage1_pid_long_range_test.py.
-        self.stage1_start_standoff = 5.0
+        # Fixed long-range start copied from stage1_pid_long_range_test.py.
+        self.stage1_start_standoff = 10.0
         self.stage1_start_lateral_offset = 0.75
         self.stage1_start_vertical_offset = 0.50
         self.stage1_start_attitude_offset_deg = (8.0, -10.0, 12.0)
@@ -128,32 +370,61 @@ class ParallelStage1BaseTask(ParallelRLTask):
         self.base_goal_error_progress_reward_scale = 60.0
         self.base_goal_error_penalty_scale = 0.15
         self.base_attitude_error_progress_reward_scale = 30.0
-        self.base_attitude_error_penalty_scale = 0.5
-        self.base_speed_penalty_scale = 0.03
-        self.near_goal_speed_penalty_scale = 8.0
+        # Keep the final attitude correction visible after the translational
+        # progress term has saturated.  The previous value let the policy stop
+        # a few degrees off-axis while still collecting a positive return.
+        self.base_attitude_error_penalty_scale = 0.9
+        self.base_closing_speed_gain = 0.5
+        self.base_cruise_speed = 0.58
+        self.base_guidance_braking_accel = 0.10
+        self.base_guidance_precision_speed = 0.08
+        self.base_envelope_brake_end_error = 0.33
+        self.base_terminal_braking_accel = 0.10
+        self.closing_speed_tracking_reward_scale = 0.5
+        self.closing_speed_tracking_normalization_floor = 0.10
+        self.closing_speed_overspeed_penalty_scale = 40.0
+        self.lateral_position_penalty_scale = 0.15
+        self.lateral_position_near_goal_multiplier = 3.0
+        self.lateral_speed_penalty_scale = 0.5
+        self.lateral_overspeed_penalty_scale = 10.0
+        self.near_goal_speed_penalty_scale = 12.0
         self.base_angular_speed_penalty_scale = 0.05
-        self.near_goal_angular_speed_penalty_scale = 6.0
+        self.angular_overspeed_penalty_scale = 10.0
         self.base_action_penalty_scale = 2e-3
-        self.base_slow_zone_radius = 0.30
-        self.slow_zone_error_penalty_scale = 4.0
-        self.base_target_to_goal_penalty_scale = 0.5
-        self.base_target_attitude_to_goal_penalty_scale = 1.5
-        self.slow_zone_target_to_goal_penalty_scale = 2.0
+        self.base_slow_zone_radius = 0.80
+        self.base_precision_attitude_radius = 0.15
+        self.pose_precision_reward_scale = 6.0
+        # Keep a monotonic position-precision signal active through the final
+        # 0.20 m.  This prevents the policy from preferring a stopped pose just
+        # outside the 5 cm success band because the speed penalties dominate.
+        self.goal_precision_radius = 0.20
+        self.goal_precision_reward_scale = 6.0
+        self.base_target_position_progress_reward_scale = 0.5
+        self.base_target_attitude_progress_reward_scale = 1.0
+        self.slow_zone_target_to_goal_penalty_scale = 0.6
+        self.slow_zone_target_attitude_penalty_scale = 1.5
         self.away_speed_penalty_scale = 2.0
         self.slow_zone_away_speed_penalty_scale = 5.0
-        self.slow_zone_speed_penalty_scale = 3.0
-        self.goal_band_entry_bonus = 40.0
-        self.goal_band_leave_penalty = 60.0
-        self.goal_band_hold_bonus = 2.0
-        self.stable_hold_bonus = 8.0
-        self.success_bonus = 250.0
+        self.goal_band_entry_bonus = 60.0
+        self.goal_band_leave_penalty = 30.0
+        self.goal_band_hold_bonus = 4.0
+        self.stable_hold_bonus = 12.0
+        self.success_bonus = 400.0
         self.too_close_penalty_scale = 20.0
-        self.base_runaway_distance_threshold = 6.0
+        # The nominal docking error is about 8.9 m at the 10 m reset, so the
+        # failure boundary must remain outside the initial-state support.
+        self.base_runaway_distance_threshold = 12.0
         self.base_runaway_speed_threshold = 1.2
         self.base_runaway_angular_speed_threshold = 1.5
         self.base_attitude_failure_threshold = 0.9
         self.failure_penalty = 200.0
-        self.camera_out_of_view_penalty = 2.0
+        # Camera shaping is deliberately bounded and much smaller than the
+        # distance/pose terms.  A binary -2 reward accumulated for hundreds of
+        # steps previously dominated the episode and encouraged degenerate
+        # policies after the target left the image.
+        self.camera_center_reward_scale = 0.1
+        self.camera_edge_penalty_scale = 0.05
+        self.camera_out_of_view_penalty = 0.15
         self.camera_visible = None
         self.camera_center_error = None
         self.camera_horizontal_tangent = None
@@ -218,6 +489,7 @@ class ParallelStage1BaseTask(ParallelRLTask):
             self.debug_fixed_base_action = torch.tensor(
                 values, dtype=self.datatype, device=self.device
             )
+
             print(
                 "[STAGE1_DEBUG] overriding policy base action with "
                 f"{self.debug_fixed_base_action.detach().cpu().tolist()}",
@@ -281,12 +553,18 @@ class ParallelStage1BaseTask(ParallelRLTask):
             "reward_slow_zone_error",
             "reward_near_goal_speed",
             "reward_speed",
+            "reward_overspeed",
+            "reward_terminal_speed",
+            "reward_lateral_speed",
+            "reward_lateral_position",
             "reward_angular_speed",
             "reward_away_speed",
             "reward_too_close",
             "reward_goal_band_entry",
             "reward_goal_band_leave",
             "reward_goal_band_hold",
+            "reward_pose_precision",
+            "reward_goal_precision",
             "reward_stable_hold",
             "reward_action",
             "reward_target_position",
@@ -300,7 +578,7 @@ class ParallelStage1BaseTask(ParallelRLTask):
     def _fixed_stage1_start_pose(
         self, grasp_pos: torch.Tensor, base_pos: torch.Tensor, base_quat: torch.Tensor
     ):
-        """Return the fixed off-axis 5 m start used by the PID feasibility run."""
+        """Return the fixed off-axis 10 m start used by the PID feasibility run."""
         radial_dir = base_pos - grasp_pos
         radial_dir = radial_dir / torch.clamp(
             torch.norm(radial_dir, dim=-1, keepdim=True), min=1e-8
@@ -629,12 +907,13 @@ class ParallelStage1BaseTask(ParallelRLTask):
 
         stable_goal_mask = (
             (self.dock_pos_error <= self.base_goal_band)
+            & (self.dock_axial_position_error <= self.base_axial_position_band)
+            & (self.dock_lateral_position_error <= self.base_lateral_position_band)
             & (self.dock_attitude_error <= self.base_attitude_band)
             & (self.base_linear_speed <= self.base_stop_speed_threshold)
-            & (
-                self.base_angular_speed
-                <= self.base_stop_angular_speed_threshold
-            )
+            & (self.base_axial_speed <= self.base_stop_axial_speed_threshold)
+            & (self.base_lateral_speed <= self.base_stop_lateral_speed_threshold)
+            & (self.base_angular_speed <= self.base_stop_angular_speed_threshold)
         )
         self.base_goal_hold_count = torch.where(
             stable_goal_mask,
@@ -753,6 +1032,26 @@ class ParallelStage1BaseTask(ParallelRLTask):
             self.base_position - self.reward_desired_base_position,
             dim=-1,
         )
+        dock_error_vector = self.reward_desired_base_position - self.base_position
+        approach_axis = self.base_to_target_dir_nominal
+        signed_axial_position_error = torch.sum(
+            dock_error_vector * approach_axis, dim=-1
+        )
+        lateral_position_error_vector = dock_error_vector - (
+            signed_axial_position_error.unsqueeze(-1) * approach_axis
+        )
+        self.dock_axial_position_error = torch.abs(signed_axial_position_error)
+        self.dock_lateral_position_error = torch.norm(
+            lateral_position_error_vector, dim=-1
+        )
+        signed_axial_speed = torch.sum(
+            self.base_linear_velocity * approach_axis, dim=-1
+        )
+        lateral_velocity = self.base_linear_velocity - (
+            signed_axial_speed.unsqueeze(-1) * approach_axis
+        )
+        self.base_axial_speed = torch.abs(signed_axial_speed)
+        self.base_lateral_speed = torch.norm(lateral_velocity, dim=-1)
         self._compute_base_attitude_error()
         self._update_camera_visibility_metrics(grasp_point_pos)
 
@@ -778,7 +1077,7 @@ class ParallelStage1BaseTask(ParallelRLTask):
         result = super().initialize()
         if result:
             # Preserve the original scene pose as the fixed docking goal, then
-            # replace the reset pose with the validated off-axis 5 m start.
+            # replace the reset pose with the validated off-axis 10 m start.
             self.nominal_base_pos = self.initial_base_pos.detach().clone()
             self.nominal_base_quat = self.initial_base_quat.detach().clone()
             grasp_pos, _ = self._get_target_grasp_pose()
@@ -1102,7 +1401,16 @@ class ParallelStage1BaseTask(ParallelRLTask):
         in_goal_band = (goal_error <= self.base_goal_band) & (
             attitude_error <= self.base_attitude_band
         )
-        in_slow_zone = goal_error <= self.base_slow_zone_radius
+        slow_zone_weight = _slow_zone_proximity_weight(
+            goal_error,
+            self.base_slow_zone_radius,
+            self.base_goal_band,
+        )
+        attitude_precision_weight = _slow_zone_proximity_weight(
+            attitude_error,
+            self.base_precision_attitude_radius,
+            self.base_attitude_band,
+        )
 
         if self.prev_base_goal_error is None:
             goal_error_progress = torch.zeros_like(goal_error)
@@ -1131,44 +1439,77 @@ class ParallelStage1BaseTask(ParallelRLTask):
         if self.camera_visible is None:
             self.reward_camera_out_of_view = zero_reward.clone()
         else:
-            self.reward_camera_out_of_view = -torch.where(
+            self.reward_camera_out_of_view = _camera_shaping_reward(
                 self.camera_visible,
-                zero_reward,
-                torch.full_like(zero_reward, self.camera_out_of_view_penalty),
+                self.camera_center_error,
+                self.camera_center_reward_scale,
+                self.camera_edge_penalty_scale,
+                self.camera_out_of_view_penalty,
             )
-        self.reward_slow_zone_error = -torch.where(
-            in_slow_zone,
-            self.slow_zone_error_penalty_scale * goal_error,
-            zero_reward,
-        )
+        # The previous -4 * goal_error term switched on abruptly at 0.30 m and
+        # made stopping just outside the slow zone better than entering it.
+        # Keep this legacy metric at zero so existing TensorBoard dashboards
+        # remain compatible without reintroducing that reward discontinuity.
+        self.reward_slow_zone_error = zero_reward.clone()
 
         self.reward_near_goal_speed = zero_reward.clone()
         self.reward_speed = zero_reward.clone()
-        if self.base_linear_speed is not None:
-            self.reward_speed = -self.base_speed_penalty_scale * self.base_linear_speed
-            self.reward_speed = self.reward_speed - torch.where(
-                in_slow_zone,
-                self.slow_zone_speed_penalty_scale * self.base_linear_speed,
-                zero_reward,
-            )
-            self.reward_near_goal_speed = -torch.where(
-                in_goal_band,
-                self.near_goal_speed_penalty_scale * self.base_linear_speed,
-                zero_reward,
-            )
-
-        self.reward_angular_speed = zero_reward.clone()
-        if self.base_angular_speed is not None:
-            self.reward_angular_speed = -(
-                self.base_angular_speed_penalty_scale * self.base_angular_speed
-            )
-            self.reward_angular_speed = self.reward_angular_speed - torch.where(
-                in_goal_band,
-                self.near_goal_angular_speed_penalty_scale
-                * self.base_angular_speed,
-                zero_reward,
-            )
-
+        self.reward_overspeed = zero_reward.clone()
+        self.reward_terminal_speed = zero_reward.clone()
+        self.reward_lateral_speed = zero_reward.clone()
+        self.reward_lateral_position = _lateral_position_reward(
+            self.dock_lateral_position_error,
+            goal_error,
+            self.lateral_position_penalty_scale,
+            self.lateral_position_near_goal_multiplier,
+            self.base_slow_zone_radius,
+            self.base_goal_band,
+        )
+        self.desired_closing_speed = _desired_closing_speed(
+            goal_error,
+            self.base_closing_speed_gain,
+            self.base_cruise_speed,
+            slow_zone_radius=self.base_envelope_brake_end_error,
+            goal_band_radius=self.base_goal_band,
+            braking_accel=self.base_guidance_braking_accel,
+            precision_speed=self.base_guidance_precision_speed,
+            terminal_braking_accel=self.base_terminal_braking_accel,
+        )
+        self.hard_closing_speed_cap = _closing_speed_hard_cap(goal_error)
+        self.lateral_speed_limit = _distance_interpolated_limit(
+            goal_error,
+            (
+                (0.05, 0.010),
+                (0.10, 0.020),
+                (0.33, 0.050),
+                (1.50, 0.080),
+                (3.00, 0.150),
+            ),
+        )
+        attitude_limit = _distance_interpolated_limit(
+            goal_error,
+            (
+                (0.05, 0.030),
+                (0.10, math.radians(2.0)),
+                (0.33, math.radians(5.0)),
+                (1.50, math.radians(10.0)),
+                (3.00, math.radians(20.0)),
+            ),
+        )
+        self.angular_speed_limit = _distance_interpolated_limit(
+            goal_error,
+            (
+                (0.05, 0.010),
+                (0.10, 0.015),
+                (0.33, 0.050),
+                (1.50, 0.080),
+                (3.00, 0.120),
+            ),
+        )
+        self.closing_speed = zero_reward.clone()
+        self.closing_speed_overspeed = zero_reward.clone()
+        self.lateral_speed = zero_reward.clone()
+        self.speed_tracking_gate = zero_reward.clone()
         self.reward_away_speed = zero_reward.clone()
         if self.base_linear_velocity is not None:
             reward_goal_position = (
@@ -1178,13 +1519,74 @@ class ParallelStage1BaseTask(ParallelRLTask):
             )
             goal_vec = reward_goal_position - self.base_position
             goal_dir = goal_vec / torch.clamp(goal_error.unsqueeze(-1), min=1e-6)
-            speed_toward_goal = torch.sum(self.base_linear_velocity * goal_dir, dim=-1)
-            away_speed = torch.clamp(-speed_toward_goal, min=0.0)
+            self.closing_speed = torch.sum(
+                self.base_linear_velocity * goal_dir,
+                dim=-1,
+            )
+            lateral_velocity = self.base_linear_velocity - (
+                self.closing_speed.unsqueeze(-1) * goal_dir
+            )
+            self.lateral_speed = torch.norm(lateral_velocity, dim=-1)
+            self.speed_tracking_gate = _speed_tracking_gate(
+                attitude_error,
+                self.lateral_speed,
+                attitude_limit,
+                self.lateral_speed_limit,
+            )
+            self.reward_speed = _dense_speed_tracking_reward(
+                self.closing_speed,
+                self.desired_closing_speed,
+                self.speed_tracking_gate,
+                self.closing_speed_tracking_reward_scale,
+                self.closing_speed_tracking_normalization_floor,
+            )
+            self.closing_speed_overspeed = torch.clamp(
+                self.closing_speed - self.hard_closing_speed_cap,
+                min=0.0,
+            )
+            self.reward_overspeed = -(
+                self.closing_speed_overspeed_penalty_scale
+                * self.closing_speed_overspeed.square()
+            )
+            lateral_overspeed = torch.clamp(
+                self.lateral_speed - self.lateral_speed_limit,
+                min=0.0,
+            )
+            self.reward_lateral_speed = -(
+                self.lateral_speed_penalty_scale * self.lateral_speed.square()
+                + self.lateral_overspeed_penalty_scale
+                * lateral_overspeed.square()
+            )
+
+            away_speed = torch.clamp(-self.closing_speed, min=0.0)
             self.reward_away_speed = -self.away_speed_penalty_scale * away_speed
-            self.reward_away_speed = self.reward_away_speed - torch.where(
-                in_slow_zone,
-                self.slow_zone_away_speed_penalty_scale * away_speed,
-                zero_reward,
+            self.reward_away_speed = self.reward_away_speed - (
+                self.slow_zone_away_speed_penalty_scale
+                * slow_zone_weight
+                * away_speed
+            )
+
+        if self.base_linear_speed is not None:
+            # Squared terminal damping is deliberately mild at the nominal
+            # 0.08 m/s precision speed, but becomes decisive as the reference
+            # reaches zero.  This avoids recreating the old "stop outside the
+            # goal band" local optimum caused by a large linear speed cost.
+            self.reward_terminal_speed = -(
+                self.near_goal_speed_penalty_scale
+                * slow_zone_weight
+                * self.base_linear_speed.square()
+            )
+
+        self.reward_angular_speed = zero_reward.clone()
+        if self.base_angular_speed is not None:
+            angular_overspeed = torch.clamp(
+                self.base_angular_speed - self.angular_speed_limit,
+                min=0.0,
+            )
+            self.reward_angular_speed = -(
+                self.base_angular_speed_penalty_scale * self.base_angular_speed
+                + self.angular_overspeed_penalty_scale
+                * angular_overspeed.square()
             )
 
         reward_goal_threshold = (
@@ -1206,8 +1608,17 @@ class ParallelStage1BaseTask(ParallelRLTask):
             entered_goal_band = in_goal_band & (~self.prev_in_goal_band)
             left_goal_band = (~in_goal_band) & self.prev_in_goal_band
 
-        self.reward_goal_band_entry = torch.where(
+        previously_entered_goal_band = (
+            self.ever_in_goal_band
+            if self.ever_in_goal_band is not None
+            else torch.zeros_like(in_goal_band)
+        )
+        first_goal_band_entry = _first_goal_band_entry(
             entered_goal_band,
+            previously_entered_goal_band,
+        )
+        self.reward_goal_band_entry = torch.where(
+            first_goal_band_entry,
             torch.full_like(zero_reward, self.goal_band_entry_bonus),
             zero_reward,
         )
@@ -1219,13 +1630,28 @@ class ParallelStage1BaseTask(ParallelRLTask):
 
         stopped_in_goal = (
             in_goal_band
+            & (self.dock_axial_position_error <= self.base_axial_position_band)
+            & (self.dock_lateral_position_error <= self.base_lateral_position_band)
             & (self.base_linear_speed <= self.base_stop_speed_threshold)
+            & (self.base_axial_speed <= self.base_stop_axial_speed_threshold)
+            & (self.base_lateral_speed <= self.base_stop_lateral_speed_threshold)
             & (self.base_angular_speed <= self.base_stop_angular_speed_threshold)
         )
         self.reward_goal_band_hold = torch.where(
             in_goal_band,
             torch.full_like(zero_reward, self.goal_band_hold_bonus),
             zero_reward,
+        )
+        self.reward_pose_precision = (
+            self.pose_precision_reward_scale
+            * slow_zone_weight
+            * attitude_precision_weight
+        )
+        self.reward_goal_precision = _goal_precision_reward(
+            goal_error,
+            self.goal_precision_radius,
+            self.base_goal_band,
+            self.goal_precision_reward_scale,
         )
         self.reward_stable_hold = torch.where(
             stopped_in_goal,
@@ -1294,17 +1720,29 @@ class ParallelStage1BaseTask(ParallelRLTask):
                     dim=-1,
                 )
             self.reward_action = -self.base_action_penalty_scale * target_jump
+            # Reward whether the commanded PID target improves on the current
+            # pose, avoiding the large unavoidable baseline at a distant start.
             self.reward_target_position = (
-                -self.base_target_to_goal_penalty_scale * target_to_goal
+                self.base_target_position_progress_reward_scale
+                * (goal_error - target_to_goal)
             )
             self.reward_target_attitude = (
-                -self.base_target_attitude_to_goal_penalty_scale
+                self.base_target_attitude_progress_reward_scale
+                * (attitude_error - target_attitude_to_goal)
+            )
+            # Once the base is inside the braking zone, explicitly prefer a
+            # commanded PID attitude that is close to the docking attitude.
+            # The progress term alone becomes nearly indifferent when the
+            # current attitude has already plateaued a few degrees away.
+            self.reward_target_attitude = self.reward_target_attitude - (
+                self.slow_zone_target_attitude_penalty_scale
+                * slow_zone_weight
                 * target_attitude_to_goal
             )
-            self.reward_slow_zone_target = -torch.where(
-                in_slow_zone,
-                self.slow_zone_target_to_goal_penalty_scale * target_to_goal,
-                zero_reward,
+            self.reward_slow_zone_target = -(
+                self.slow_zone_target_to_goal_penalty_scale
+                * slow_zone_weight
+                * target_to_goal
             )
         else:
             self.reward_action = zero_reward.clone()
@@ -1336,12 +1774,18 @@ class ParallelStage1BaseTask(ParallelRLTask):
             + self.reward_camera_out_of_view
             + self.reward_slow_zone_error
             + self.reward_speed
+            + self.reward_overspeed
+            + self.reward_terminal_speed
+            + self.reward_lateral_speed
+            + self.reward_lateral_position
             + self.reward_angular_speed
             + self.reward_away_speed
             + self.reward_too_close
             + self.reward_goal_band_entry
             + self.reward_goal_band_leave
             + self.reward_goal_band_hold
+            + self.reward_pose_precision
+            + self.reward_goal_precision
             + self.reward_stable_hold
             + self.reward_near_goal_speed
             + self.reward_action
@@ -1396,6 +1840,7 @@ class ParallelStage1BaseTask(ParallelRLTask):
         if self.status != TaskStatus.RUNNING:
             return False
 
+        timing_started = self._timing_start() if self.timing_profile else None
         try:
             if action is not None:
                 self.apply_rl_action(action)
@@ -1403,14 +1848,33 @@ class ParallelStage1BaseTask(ParallelRLTask):
                 if self.joint_reference is not None:
                     self.satellite_manipulator.control_joint_pos(self.joint_reference)
                 self.satellite_manipulator.control_gripper(self.last_gripper_command)
+            if timing_started is not None:
+                timing_started = self._timing_lap("action", timing_started)
 
-            for decimation_idx in range(self.base_control_decimation):
-                self.satellite_manipulator.step()
-                if decimation_idx == 0:
-                    self._print_pid_trace()
-                self.target_object.step()
-                self.gsim.step()
+            if timing_started is None:
+                for decimation_idx in range(self.base_control_decimation):
+                    self.satellite_manipulator.step()
+                    if decimation_idx == 0:
+                        self._print_pid_trace()
+                    self.target_object.step()
+                    self.gsim.step()
+            else:
+                for decimation_idx in range(self.base_control_decimation):
+                    self.satellite_manipulator.step()
+                    if decimation_idx == 0:
+                        self._print_pid_trace()
+                    timing_started = self._timing_lap(
+                        "manipulator_step", timing_started
+                    )
+                    self.target_object.step()
+                    timing_started = self._timing_lap("target_step", timing_started)
+                    self.gsim.step()
+                    timing_started = self._timing_lap("genesis_step", timing_started)
             self._update_io_tensors()
+            if timing_started is not None:
+                timing_started = self._timing_lap(
+                    "state_observation", timing_started
+                )
 
             reward = self.reward()
             self.last_step_reward = reward.detach().clone()
@@ -1429,16 +1893,29 @@ class ParallelStage1BaseTask(ParallelRLTask):
             self.env_truncated = truncated_mask.detach().clone()
             self.last_done_mask = self.env_done.detach().clone()
             self.last_truncated_mask = self.env_truncated.detach().clone()
+            if timing_started is not None:
+                timing_started = self._timing_lap(
+                    "reward_termination", timing_started
+                )
 
-            if bool(torch.all(success_mask).item()):
+            all_success = bool(torch.all(success_mask).item())
+            if all_success:
+                if timing_started is not None:
+                    self._timing_lap("status_checks", timing_started)
                 self.status = TaskStatus.SUCCEED
                 return False
 
-            if bool(torch.all(truncated_mask).item()):
+            all_truncated = bool(torch.all(truncated_mask).item())
+            if all_truncated:
+                if timing_started is not None:
+                    self._timing_lap("status_checks", timing_started)
                 self.status = TaskStatus.COMPLETED
                 return False
 
-            if bool(torch.all(terminated_mask).item()):
+            all_terminated = bool(torch.all(terminated_mask).item())
+            if timing_started is not None:
+                self._timing_lap("status_checks", timing_started)
+            if all_terminated:
                 self.status = TaskStatus.COMPLETED
                 return False
 
@@ -1451,16 +1928,18 @@ class ParallelStage1BaseTask(ParallelRLTask):
     def is_success(self):
         if self.dock_pos_error is None or self.base_goal_hold_count is None:
             return torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
-        in_goal_band = (self.dock_pos_error <= self.base_goal_band) & (
-            self.dock_attitude_error <= self.base_attitude_band
+        in_goal_band = (
+            (self.dock_pos_error <= self.base_goal_band)
+            & (self.dock_axial_position_error <= self.base_axial_position_band)
+            & (self.dock_lateral_position_error <= self.base_lateral_position_band)
+            & (self.dock_attitude_error <= self.base_attitude_band)
         )
         return (
             in_goal_band
             & (self.base_linear_speed <= self.base_stop_speed_threshold)
-            & (
-                self.base_angular_speed
-                <= self.base_stop_angular_speed_threshold
-            )
+            & (self.base_axial_speed <= self.base_stop_axial_speed_threshold)
+            & (self.base_lateral_speed <= self.base_stop_lateral_speed_threshold)
+            & (self.base_angular_speed <= self.base_stop_angular_speed_threshold)
             & (self.base_goal_hold_count >= self.success_hold_steps)
         )
 
@@ -1571,135 +2050,184 @@ class ParallelStage1BaseTask(ParallelRLTask):
         return result
 
     def get_info(self) -> List[Dict[str, Any]]:
-        infos: List[Dict[str, Any]] = []
-        for env_idx in range(self.num_envs):
-            reward_desired = (
-                self.reward_desired_base_position
-                if self.reward_desired_base_position is not None
-                else self.desired_base_position
+        reward_desired = (
+            self.reward_desired_base_position
+            if self.reward_desired_base_position is not None
+            else self.desired_base_position
+        )
+        zeros = torch.zeros(
+            self.num_envs, dtype=self.datatype, device=self.device
+        )
+        zeros_xyz = torch.zeros(
+            (self.num_envs, 3), dtype=self.datatype, device=self.device
+        )
+        dock_attitude_error = (
+            self.dock_attitude_error
+            if self.dock_attitude_error is not None
+            else zeros
+        )
+        base_attitude_error = (
+            self.base_attitude_error_vector
+            if self.base_attitude_error_vector is not None
+            else zeros_xyz
+        )
+        base_linear_velocity = (
+            self.base_linear_velocity
+            if self.base_linear_velocity is not None
+            else zeros_xyz
+        )
+
+        columns = [
+            ("base_alignment_error", self.base_alignment_error),
+            ("dock_pos_error", self.dock_pos_error),
+            ("desired_base_x", reward_desired[:, 0]),
+            ("desired_base_y", reward_desired[:, 1]),
+            ("desired_base_z", reward_desired[:, 2]),
+            ("policy_desired_base_x", self.desired_base_position[:, 0]),
+            ("policy_desired_base_y", self.desired_base_position[:, 1]),
+            ("policy_desired_base_z", self.desired_base_position[:, 2]),
+            ("base_linear_speed", self.base_linear_speed),
+            ("base_angular_speed", self.base_angular_speed),
+            ("base_axial_speed", self.base_axial_speed),
+            ("base_lateral_speed", self.base_lateral_speed),
+            ("dock_axial_position_error", self.dock_axial_position_error),
+            ("dock_lateral_position_error", self.dock_lateral_position_error),
+            (
+                "desired_closing_speed",
+                self.desired_closing_speed
+                if self.desired_closing_speed is not None
+                else zeros,
+            ),
+            (
+                "closing_speed",
+                self.closing_speed if self.closing_speed is not None else zeros,
+            ),
+            (
+                "hard_closing_speed_cap",
+                self.hard_closing_speed_cap
+                if self.hard_closing_speed_cap is not None
+                else zeros,
+            ),
+            (
+                "closing_speed_overspeed",
+                self.closing_speed_overspeed
+                if self.closing_speed_overspeed is not None
+                else zeros,
+            ),
+            (
+                "lateral_speed",
+                self.lateral_speed if self.lateral_speed is not None else zeros,
+            ),
+            (
+                "lateral_speed_limit",
+                self.lateral_speed_limit
+                if self.lateral_speed_limit is not None
+                else zeros,
+            ),
+            (
+                "angular_speed_limit",
+                self.angular_speed_limit
+                if self.angular_speed_limit is not None
+                else zeros,
+            ),
+            (
+                "speed_tracking_gate",
+                self.speed_tracking_gate
+                if self.speed_tracking_gate is not None
+                else zeros,
+            ),
+            ("dock_attitude_error", dock_attitude_error),
+            ("dock_attitude_error_deg", torch.rad2deg(dock_attitude_error)),
+            (
+                "base_goal_hold_count",
+                self.base_goal_hold_count
+                if self.base_goal_hold_count is not None
+                else zeros,
+            ),
+            ("ever_in_goal_band", self.ever_in_goal_band),
+            ("camera_visible", self.camera_visible),
+            ("camera_center_error", self.camera_center_error),
+            ("base_attitude_error_x", base_attitude_error[:, 0]),
+            ("base_attitude_error_y", base_attitude_error[:, 1]),
+            ("base_attitude_error_z", base_attitude_error[:, 2]),
+            ("base_linear_velocity_x", base_linear_velocity[:, 0]),
+            ("base_linear_velocity_y", base_linear_velocity[:, 1]),
+            ("base_linear_velocity_z", base_linear_velocity[:, 2]),
+            ("failure", self.env_failed if self.env_failed is not None else zeros),
+            ("success", self.success),
+            ("episode_min_dock_pos_error", self.episode_min_dock_pos_error),
+            (
+                "episode_min_base_alignment_error",
+                self.episode_min_base_alignment_error,
+            ),
+            (
+                "episode_min_attitude_error_deg",
+                self.episode_min_attitude_error_deg,
+            ),
+            ("episode_max_hold_count", self.episode_max_hold_count),
+            (
+                "episode_camera_visible_fraction",
+                self.episode_camera_visible_steps
+                / torch.clamp(self.episode_camera_sample_count, min=1.0),
+            ),
+            (
+                "episode_max_camera_center_error",
+                self.episode_max_camera_center_error,
+            ),
+        ]
+        reward_attrs = self._stage1_reward_attr_names()
+        columns.extend(
+            (reward_attr, getattr(self, reward_attr))
+            for reward_attr in reward_attrs
+        )
+        columns.extend(
+            (
+                f"episode_{reward_attr}",
+                self.episode_reward_sums[reward_attr],
             )
-            infos.append(
+            for reward_attr in reward_attrs
+        )
+
+        # One device transfer replaces thousands of scalar .item() calls while
+        # preserving the exact per-environment info dictionaries.
+        column_names = [name for name, _ in columns]
+        values_cpu = (
+            torch.stack(
+                [value.to(dtype=self.datatype) for _, value in columns], dim=-1
+            )
+            .detach()
+            .cpu()
+            .numpy()
+        )
+        bool_keys = {"ever_in_goal_band", "camera_visible", "failure", "success"}
+        int_keys = {"base_goal_hold_count"}
+        base_goal_distance = float(self.base_goal_threshold)
+        reward_goal_distance = float(
+            self.base_goal_threshold
+            if self.reward_base_goal_threshold is None
+            else self.reward_base_goal_threshold
+        )
+
+        infos: List[Dict[str, Any]] = []
+        for env_idx, row in enumerate(values_cpu):
+            info = {
+                name: (
+                    bool(row[column_idx])
+                    if name in bool_keys
+                    else int(row[column_idx])
+                    if name in int_keys
+                    else float(row[column_idx])
+                )
+                for column_idx, name in enumerate(column_names)
+            }
+            info.update(
                 {
                     "phase": str(self.phase[env_idx]),
-                    "base_alignment_error": float(self.base_alignment_error[env_idx].item()),
-                    "dock_pos_error": float(self.dock_pos_error[env_idx].item()),
-                    "desired_base_x": float(reward_desired[env_idx, 0].item()),
-                    "desired_base_y": float(reward_desired[env_idx, 1].item()),
-                    "desired_base_z": float(reward_desired[env_idx, 2].item()),
-                    "policy_desired_base_x": float(
-                        self.desired_base_position[env_idx, 0].item()
-                    ),
-                    "policy_desired_base_y": float(
-                        self.desired_base_position[env_idx, 1].item()
-                    ),
-                    "policy_desired_base_z": float(
-                        self.desired_base_position[env_idx, 2].item()
-                    ),
-                    "stage1_base_goal_distance": float(self.base_goal_threshold),
-                    "stage1_reward_goal_distance": float(
-                        self.base_goal_threshold
-                        if self.reward_base_goal_threshold is None
-                        else self.reward_base_goal_threshold
-                    ),
-                    "base_linear_speed": float(self.base_linear_speed[env_idx].item()),
-                    "base_angular_speed": float(self.base_angular_speed[env_idx].item()),
-                    "dock_attitude_error": (
-                        float(self.dock_attitude_error[env_idx].item())
-                        if self.dock_attitude_error is not None
-                        else 0.0
-                    ),
-                    "dock_attitude_error_deg": (
-                        float(
-                            torch.rad2deg(self.dock_attitude_error[env_idx]).item()
-                        )
-                        if self.dock_attitude_error is not None
-                        else 0.0
-                    ),
-                    "base_goal_hold_count": (
-                        int(self.base_goal_hold_count[env_idx].item())
-                        if self.base_goal_hold_count is not None
-                        else 0
-                    ),
-                    "ever_in_goal_band": bool(self.ever_in_goal_band[env_idx].item()),
-                    "camera_visible": bool(self.camera_visible[env_idx].item()),
-                    "camera_center_error": float(
-                        self.camera_center_error[env_idx].item()
-                    ),
-                    "base_attitude_error_x": (
-                        float(self.base_attitude_error_vector[env_idx, 0].item())
-                        if self.base_attitude_error_vector is not None
-                        else 0.0
-                    ),
-                    "base_attitude_error_y": (
-                        float(self.base_attitude_error_vector[env_idx, 1].item())
-                        if self.base_attitude_error_vector is not None
-                        else 0.0
-                    ),
-                    "base_attitude_error_z": (
-                        float(self.base_attitude_error_vector[env_idx, 2].item())
-                        if self.base_attitude_error_vector is not None
-                        else 0.0
-                    ),
-                    "base_linear_velocity_x": (
-                        float(self.base_linear_velocity[env_idx, 0].item())
-                        if self.base_linear_velocity is not None
-                        else 0.0
-                    ),
-                    "base_linear_velocity_y": (
-                        float(self.base_linear_velocity[env_idx, 1].item())
-                        if self.base_linear_velocity is not None
-                        else 0.0
-                    ),
-                    "base_linear_velocity_z": (
-                        float(self.base_linear_velocity[env_idx, 2].item())
-                        if self.base_linear_velocity is not None
-                        else 0.0
-                    ),
-                    "failure": (
-                        bool(self.env_failed[env_idx].item())
-                        if self.env_failed is not None
-                        else False
-                    ),
-                    "success": bool(self.success[env_idx].item()),
-                    "episode_min_dock_pos_error": float(
-                        self.episode_min_dock_pos_error[env_idx].item()
-                    ),
-                    "episode_min_base_alignment_error": float(
-                        self.episode_min_base_alignment_error[env_idx].item()
-                    ),
-                    "episode_min_attitude_error_deg": float(
-                        self.episode_min_attitude_error_deg[env_idx].item()
-                    ),
-                    "episode_max_hold_count": float(
-                        self.episode_max_hold_count[env_idx].item()
-                    ),
-                    "episode_camera_visible_fraction": float(
-                        (
-                            self.episode_camera_visible_steps[env_idx]
-                            / torch.clamp(
-                                self.episode_camera_sample_count[env_idx], min=1.0
-                            )
-                        ).item()
-                    ),
-                    "episode_max_camera_center_error": float(
-                        self.episode_max_camera_center_error[env_idx].item()
-                    ),
+                    "stage1_base_goal_distance": base_goal_distance,
+                    "stage1_reward_goal_distance": reward_goal_distance,
                 }
             )
-            infos[-1].update(
-                {
-                    reward_attr: float(getattr(self, reward_attr)[env_idx].item())
-                    for reward_attr in self._stage1_reward_attr_names()
-                }
-            )
-            infos[-1].update(
-                {
-                    f"episode_{reward_attr}": float(
-                        self.episode_reward_sums[reward_attr][env_idx].item()
-                    )
-                    for reward_attr in self._stage1_reward_attr_names()
-                }
-            )
+            infos.append(info)
         return infos
 
 
@@ -1723,6 +2251,9 @@ if gym is not None and spaces is not None:
             enable_target_relative_obs: Optional[bool] = None,
             target_position_noise: bool = False,
             target_position_noise_range=(0.03, 0.03, 0.02),
+            timing_profile: bool = False,
+            timing_profile_interval: int = 100,
+            enable_camera_recording: bool = True,
         ):
             super().__init__()
             self.task = ParallelStage1BaseTask(
@@ -1739,6 +2270,9 @@ if gym is not None and spaces is not None:
                 enable_target_relative_obs=enable_target_relative_obs,
                 target_position_noise=target_position_noise,
                 target_position_noise_range=target_position_noise_range,
+                timing_profile=timing_profile,
+                timing_profile_interval=timing_profile_interval,
+                enable_camera_recording=enable_camera_recording,
             )
             self.num_envs = self.task.num_envs
             self.state_dim = self.task.state_observation_dim()
@@ -1840,11 +2374,24 @@ if gym is not None and spaces is not None:
         def step(self, action):
             action = np.asarray(action, dtype=np.float32)
             self.task.step(action=action)
+            timing_started = (
+                self.task._timing_start() if self.task.timing_profile else None
+            )
             obs = self._get_obs()
+            if timing_started is not None:
+                timing_started = self.task._timing_lap(
+                    "obs_to_cpu", timing_started
+                )
             reward = self.task.last_step_reward.detach().cpu().numpy().astype(np.float32)
             terminated = self.task.get_done_mask().detach().cpu().numpy().astype(bool)
             truncated = self.task.get_truncated_mask().detach().cpu().numpy().astype(bool)
+            if timing_started is not None:
+                timing_started = self.task._timing_lap(
+                    "result_to_cpu", timing_started
+                )
             info = self.task.get_info()
+            if timing_started is not None:
+                self.task._timing_lap("info", timing_started)
             return obs, reward, terminated, truncated, info
 
         def close(self):
@@ -1871,6 +2418,9 @@ if VecEnv is not None and VecEnvStepReturn is not None:
             enable_target_relative_obs: Optional[bool] = None,
             target_position_noise: bool = False,
             target_position_noise_range=(0.03, 0.03, 0.02),
+            timing_profile: bool = False,
+            timing_profile_interval: int = 100,
+            enable_camera_recording: bool = True,
         ):
             self.env = ParallelStage1BaseEnv(
                 target_asset_name=target_asset_name,
@@ -1886,6 +2436,9 @@ if VecEnv is not None and VecEnvStepReturn is not None:
                 enable_target_relative_obs=enable_target_relative_obs,
                 target_position_noise=target_position_noise,
                 target_position_noise_range=target_position_noise_range,
+                timing_profile=timing_profile,
+                timing_profile_interval=timing_profile_interval,
+                enable_camera_recording=enable_camera_recording,
             )
             super().__init__(
                 num_envs=self.env.num_envs,
@@ -1907,6 +2460,11 @@ if VecEnv is not None and VecEnvStepReturn is not None:
             if self._pending_actions is None:
                 raise RuntimeError("step_async must be called before step_wait")
             obs, rewards, terminated, truncated, infos = self.env.step(self._pending_actions)
+            timing_started = (
+                self.env.task._timing_start()
+                if self.env.task.timing_profile
+                else None
+            )
             dones = np.logical_or(terminated, truncated)
             done_indices = np.flatnonzero(dones)
             for idx, done in enumerate(dones):
@@ -1926,6 +2484,9 @@ if VecEnv is not None and VecEnvStepReturn is not None:
                     raise RuntimeError("ParallelStage1BaseTask partial reset failed")
                 obs = self.env._get_obs()
             self._pending_actions = None
+            if timing_started is not None:
+                self.env.task._timing_lap("vecenv_postprocess", timing_started)
+                self.env.task._timing_finish_step()
             return obs, rewards, dones, infos
 
         def close(self) -> None:
@@ -1969,6 +2530,9 @@ def build_stage1_env(
     enable_target_relative_obs: Optional[bool] = None,
     target_position_noise: bool = False,
     target_position_noise_range=(0.03, 0.03, 0.02),
+    timing_profile: bool = False,
+    timing_profile_interval: int = 100,
+    enable_camera_recording: bool = True,
 ):
     if gym is None or spaces is None:
         raise ImportError("gymnasium is not installed. Please install gymnasium first.")
@@ -1986,6 +2550,9 @@ def build_stage1_env(
         enable_target_relative_obs=enable_target_relative_obs,
         target_position_noise=target_position_noise,
         target_position_noise_range=target_position_noise_range,
+        timing_profile=timing_profile,
+        timing_profile_interval=timing_profile_interval,
+        enable_camera_recording=enable_camera_recording,
     )
 
 
@@ -2005,6 +2572,9 @@ def make_stage1_vec_env(
     enable_target_relative_obs: Optional[bool] = None,
     target_position_noise: bool | None = None,
     target_position_noise_range=None,
+    timing_profile: bool = False,
+    timing_profile_interval: int = 100,
+    enable_camera_recording: bool = True,
 ):
     if VecEnv is None or VecMonitor is None:
         raise ImportError("stable_baselines3 vectorized env utilities are not installed.")
@@ -2033,6 +2603,9 @@ def make_stage1_vec_env(
         enable_target_relative_obs=enable_target_relative_obs,
         target_position_noise=target_position_noise,
         target_position_noise_range=target_position_noise_range,
+        timing_profile=timing_profile,
+        timing_profile_interval=timing_profile_interval,
+        enable_camera_recording=enable_camera_recording,
     )
     return VecMonitor(vec_env)
 

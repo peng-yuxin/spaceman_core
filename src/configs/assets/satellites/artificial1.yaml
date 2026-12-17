@@ -1,4 +1,9 @@
 kind: satellite
+family_id: artificial1
+variant_id: artificial1
+capabilities:
+  can_be_grasped: true
+  can_host_manipulator: true
 links:
   base: base_link
 morph:
@@ -46,7 +51,7 @@ mount_site:
   - 0.0
 parameters:
   components:
-    satellite: artificial1
+    variant: artificial1
     manipulator: null
   calibration:
     status: inspection_only

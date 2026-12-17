@@ -46,6 +46,11 @@ class SceneSpec:
             rng.choice(self.target_satellites),
         )
 
+    @property
+    def carrier_assemblies(self) -> tuple[str, ...]:
+        """Canonical role-aware name for the assembled carrier candidates."""
+        return self.satellite_manipulators
+
 
 @dataclass(frozen=True)
 class PoseSpec:
@@ -84,6 +89,20 @@ class MountSiteSpec:
             raise ValueError("mount site link must not be empty")
         _require_vector("mount position", self.position, 3)
         _require_vector("mount euler", self.euler, 3)
+
+
+@dataclass(frozen=True)
+class SatelliteCapabilitiesSpec:
+    """Roles for which a particular satellite geometry variant is valid."""
+
+    can_be_grasped: bool = True
+    can_host_manipulator: bool = True
+
+    def to_dict(self) -> dict[str, bool]:
+        return {
+            "can_be_grasped": self.can_be_grasped,
+            "can_host_manipulator": self.can_host_manipulator,
+        }
 
 
 @dataclass(frozen=True)
@@ -268,6 +287,29 @@ class ManipulatorReferencePoseSpec:
 
 
 @dataclass(frozen=True)
+class GripperCouplingSpec:
+    coupling_type: str
+    kinematics: Path
+    logical_dofs: int = 1
+
+    def __post_init__(self) -> None:
+        if self.coupling_type != "three_finger_linkage":
+            raise ValueError(
+                f"unsupported gripper coupling type: {self.coupling_type!r}"
+            )
+        if not self.kinematics.is_absolute():
+            raise ValueError(
+                f"gripper coupling kinematics path must be absolute: {self.kinematics}"
+            )
+        if not self.kinematics.is_file():
+            raise ValueError(
+                f"gripper coupling kinematics file does not exist: {self.kinematics}"
+            )
+        if self.logical_dofs != 1:
+            raise ValueError("three-finger linkage must expose exactly one logical DOF")
+
+
+@dataclass(frozen=True)
 class GripperSpec:
     joint_names: tuple[str, ...]
     revolute: tuple[float, ...]
@@ -275,6 +317,7 @@ class GripperSpec:
     closed_position: float
     force_scale: float = 1.0
     contact_links: tuple[str, ...] = ()
+    coupling: GripperCouplingSpec | None = None
 
     def __post_init__(self) -> None:
         if len(self.joint_names) != len(self.revolute):
@@ -322,14 +365,36 @@ class BaseAssetSpec:
 
 @dataclass(frozen=True)
 class SatelliteSpec(BaseAssetSpec):
+    family_id: str = ""
+    variant_id: str = ""
+    capabilities: SatelliteCapabilitiesSpec = field(
+        default_factory=SatelliteCapabilitiesSpec
+    )
     mount_site: MountSiteSpec | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if not self.grasp_sites:
-            raise ValueError("satellite must define at least one grasp site")
-        if self.mount_site is None:
-            raise ValueError("satellite must define a manipulator mount site")
+        if not self.family_id or not self.variant_id:
+            raise ValueError("satellite family_id and variant_id must not be empty")
+        if self.variant_id != self.asset_id:
+            raise ValueError("satellite variant_id must match its registered asset id")
+        if self.capabilities.can_be_grasped and not self.grasp_sites:
+            raise ValueError("graspable satellite variant must define grasp_sites")
+        if self.capabilities.can_host_manipulator and self.mount_site is None:
+            raise ValueError(
+                "manipulator-hosting satellite variant must define mount_site"
+            )
+
+    def to_legacy_params(self) -> dict[str, Any]:
+        params = super().to_legacy_params()
+        params.update(
+            {
+                "family_id": self.family_id,
+                "variant_id": self.variant_id,
+                "capabilities": self.capabilities.to_dict(),
+            }
+        )
+        return params
 
 
 @dataclass(frozen=True)
@@ -372,6 +437,7 @@ class SatelliteManipulatorSpec(BaseAssetSpec):
     tcp: TCPSpec | None = None
     reference_pose: ManipulatorReferencePoseSpec | None = None
     gripper: GripperSpec | None = None
+    carrier_variant_id: str | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -399,8 +465,8 @@ def _validate_manipulator(spec: ManipulatorSpec | SatelliteManipulatorSpec) -> N
         raise ValueError("reference pose link must match the end-effector link")
     if spec.reference_pose.joint not in spec.arm_joint_names:
         raise ValueError("reference pose joint must be an arm joint")
-    if len(spec.gripper.contact_links) not in {0, 2}:
-        raise ValueError("gripper must define zero or exactly two contact links")
+    if len(spec.gripper.contact_links) == 1:
+        raise ValueError("gripper must define zero or at least two contact links")
     if len(spec.control.initial_dofs) != len(spec.joint_names):
         raise ValueError("initial DOFs must match arm and gripper joint count")
 
@@ -433,4 +499,10 @@ def _manipulator_legacy_params(
             "config": spec.control.to_legacy_dict(),
         }
     )
+    if spec.gripper.coupling is not None:
+        params["gripper_coupling"] = {
+            "type": spec.gripper.coupling.coupling_type,
+            "kinematics": str(spec.gripper.coupling.kinematics),
+            "logical_dofs": spec.gripper.coupling.logical_dofs,
+        }
     return params

@@ -1,5 +1,10 @@
 id: starlink
 kind: satellite
+family_id: starlink
+variant_id: starlink
+capabilities:
+  can_be_grasped: true
+  can_host_manipulator: true
 urdf: ../../../assets/urdf/starlink_new/urdf/starlink.urdf
 
 links:

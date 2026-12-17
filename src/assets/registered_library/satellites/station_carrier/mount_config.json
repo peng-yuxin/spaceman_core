@@ -1,0 +1,40 @@
+{
+  "satellite_id": "station_carrier",
+  "parent_link": "base_link",
+  "mount_frame": "station_carrier_mount",
+  "mount_xyz_m": [
+    -3.6719709974213166,
+    0.5356162629614509,
+    0.017231350085575633
+  ],
+  "mount_rpy_rad": [
+    -1.5707963267948966,
+    -1.5707963267948966,
+    0.0
+  ],
+  "mount_frame_axes": "Z follows the +Y platform outward normal; X follows model +Z; Y follows model +X",
+  "source_to_model_scale": 0.9507077658173477,
+  "scale_status": "normalized root geometry to 8 m maximum visual AABB extent",
+  "preview_extent_m": [
+    5.774595487317868,
+    8.0,
+    7.970860712723982
+  ],
+  "surface_fit": {
+    "region": "added rectangular platform on the +Y side of the negative-X end collar",
+    "raw_outer_face_bounds_m": {
+      "x": [-4.06235504, -3.66235518],
+      "y": [0.56338686, 0.56338686],
+      "z": [-0.25718158, 0.2934311]
+    },
+    "source": "binary STL planar-face analysis",
+    "status": "geometry_inferred_not_contact_validated"
+  },
+  "status": "inspection_only_geometry_inferred",
+  "dynamics_ready": false,
+  "notes": [
+    "mount centre and outward normal are geometrically identifiable",
+    "rotation about the +Y normal reuses the former station adapter convention and still requires arm-specific reach/contact review",
+    "platform load capacity and swept collision are not validated"
+  ]
+}

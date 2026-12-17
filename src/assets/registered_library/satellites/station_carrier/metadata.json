@@ -1,0 +1,35 @@
+{
+  "asset": "station_carrier",
+  "units": "meter",
+  "triangles": 166649,
+  "bounds_m": [
+    [
+      -4.090616703033447,
+      -4.460915565490723,
+      -4.129268646240234
+    ],
+    [
+      1.9823373556137085,
+      3.9538679122924805,
+      4.254864692687988
+    ]
+  ],
+  "extent_m": [
+    6.072954058647156,
+    8.414783477783203,
+    8.384133338928223
+  ],
+  "physics_calibrated": false,
+  "registered_scale": 0.9507077658173477,
+  "registered_bounds_m": [
+    [-3.888981066556054, -4.241027070767515, -3.925727769126677],
+    [1.884623518451778, 3.758972929232485, 4.045132905840513]
+  ],
+  "mount_pose": {
+    "xyz_m": [-3.6719709974213166, 0.5356162629614509, 0.017231350085575633],
+    "rpy_rad": [-1.5707963267948966, -1.5707963267948966, 0.0],
+    "source": "centre of the added rectangular +Y mounting platform; inferred from STL planar patches"
+  },
+  "grasp_points": [],
+  "collision": "full triangle mesh; convex decomposition required before dynamic grasp evaluation"
+}

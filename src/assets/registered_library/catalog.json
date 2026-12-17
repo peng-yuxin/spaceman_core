@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "upstream_commit": "e3b6d20c19eb9e6ce26ab5157df02ea06bb5b555",
   "units": {
     "position": "m",
@@ -11,21 +11,21 @@
     "satellite_2": {
       "bounds_m": [
         [
-          -1.21,
-          -9.030999999999999,
-          -0.355
+          -0.5359317904993911,
+          -4.000000000000001,
+          -0.15723618646882961
         ],
         [
-          1.21,
-          9.030999999999999,
-          7.455
+          0.5659317904993912,
+          4.000000000000001,
+          3.301959915845422
         ]
       ],
       "mount_frame": "A_upper_plus_x_mount",
       "mount_xyz_m": [
-        1.21,
+        0.5359317904993911,
         0.0,
-        6.0
+        2.6575130107407823
       ],
       "mount_rpy_rad": [
         -1.5707963267948966,
@@ -37,9 +37,9 @@
           "id": "body_surface_candidate",
           "link": "base_link",
           "position": [
-            1.21,
+            0.5359317904993911,
             0.0,
-            6.0
+            2.6575130107407823
           ],
           "quaternion": [
             0.5000000000000001,
@@ -59,26 +59,32 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_2",
+      "variant_id": "satellite_2",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_4": {
       "bounds_m": [
         [
-          -5.3669114112854,
-          -0.8472309112548828,
-          -1.933552861213684
+          -4.0,
+          -0.6314476586837994,
+          -1.4410916916928125
         ],
         [
-          5.3669114112854,
-          0.8472315669059753,
-          2.54799747467041
+          4.0,
+          0.6314481473455583,
+          1.8990419475250127
         ]
       ],
       "mount_frame": "satellite_4_mount",
       "mount_xyz_m": [
-        0,
-        0.5000001517447981,
-        0.8
+        0.0,
+        0.37265392582662044,
+        0.5962461003681045
       ],
       "mount_rpy_rad": [
         -1.5707963267948966,
@@ -90,9 +96,9 @@
           "id": "body_surface_candidate",
           "link": "base_link",
           "position": [
-            0,
-            0.5000001517447981,
-            0.8
+            0.0,
+            0.37265392582662044,
+            0.5962461003681045
           ],
           "quaternion": [
             0.7071067811865476,
@@ -112,26 +118,32 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_4",
+      "variant_id": "satellite_4",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_5": {
       "bounds_m": [
         [
-          -2.3921921253204346,
-          -3.800346612930298,
-          -0.14639464020729065
+          -2.517809970933814,
+          -3.999908909389434,
+          -0.1540820575838203
         ],
         [
-          2.392489433288574,
-          3.8005197048187256,
-          1.5099999904632568
+          2.5181228910202473,
+          4.000091090610566,
+          1.5892925120255916
         ]
       ],
       "mount_frame": "satellite_5_mount",
       "mount_xyz_m": [
-        -0.38,
-        -0.12,
-        1.1863715513837443
+        -0.3999544095258194,
+        -0.1263013924818377,
+        1.2486698245050414
       ],
       "mount_rpy_rad": [
         0.0,
@@ -143,9 +155,9 @@
           "id": "body_surface_candidate",
           "link": "base_link",
           "position": [
-            -0.38,
-            -0.12,
-            1.1863715513837443
+            -0.3999544095258194,
+            -0.1263013924818377,
+            1.2486698245050414
           ],
           "quaternion": [
             1.0,
@@ -165,26 +177,32 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_5",
+      "variant_id": "satellite_5",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_8": {
       "bounds_m": [
         [
-          -1.4846035242080688,
-          -0.9316635727882385,
-          -2.3456711769104004
+          -1.9817925029605532,
+          -1.2436747277816678,
+          -3.13122896248775
         ],
         [
-          3.670851707458496,
-          0.901329517364502,
-          3.647301435470581
+          4.900208220374407,
+          1.2031818940769798,
+          4.868771037512249
         ]
       ],
       "mount_frame": "satellite_8_mount",
       "mount_xyz_m": [
-        0.15477028499931625,
-        -0.178627828679634,
-        0.5965685106964815
+        0.20660235914253805,
+        -0.23844971800552375,
+        0.7963573996170391
       ],
       "mount_rpy_rad": [
         -1.5292767408638297,
@@ -196,9 +214,9 @@
           "id": "body_surface_candidate",
           "link": "base_link",
           "position": [
-            0.15477028499931625,
-            -0.178627828679634,
-            0.5965685106964815
+            0.20660235914253805,
+            -0.23844971800552375,
+            0.7963573996170391
           ],
           "quaternion": [
             0.44954533096477955,
@@ -218,7 +236,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_8",
+      "variant_id": "satellite_8",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "uydu": {
       "bounds_m": [
@@ -271,7 +295,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "uydu",
+      "variant_id": "uydu",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "design": {
       "bounds_m": [
@@ -324,40 +354,74 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "design",
+      "variant_id": "design",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
-    "station": {
+    "station_carrier": {
       "bounds_m": [
         [
-          -3.175950050354004,
-          -4.241026878356934,
-          -3.925727605819702
+          -3.888981066556054,
+          -4.241027070767515,
+          -3.925727769126677
         ],
         [
-          1.8846235275268555,
-          3.7589728832244873,
-          4.045133113861084
+          1.884623518451778,
+          3.758972929232485,
+          4.045132905840513
         ]
       ],
-      "mount_frame": "station_mount",
+      "mount_frame": "station_carrier_mount",
       "mount_xyz_m": [
-        -1.2,
-        0.6066343669416991,
-        0.0
+        -3.6719709974213166,
+        0.5356162629614509,
+        0.017231350085575633
       ],
       "mount_rpy_rad": [
         -1.5707963267948966,
         -1.5707963267948966,
         0.0
       ],
+      "grasp_sites": [],
+      "inspection_eligible": true,
+      "task_ready": false,
+      "asset_status": "geometry_candidate",
+      "notes": [
+        "mount inferred from added rectangular +Y platform",
+        "arm contact, reach and swept collision are not validated"
+      ],
+      "family_id": "station",
+      "variant_id": "station_carrier",
+      "capabilities": {
+        "can_be_grasped": false,
+        "can_host_manipulator": true
+      }
+    },
+    "station_target": {
+      "bounds_m": [
+        [
+          -3.888981066556054,
+          -4.241027070767515,
+          -3.925727769126677
+        ],
+        [
+          1.884623518451778,
+          3.758972929232485,
+          4.045132905840513
+        ]
+      ],
       "grasp_sites": [
         {
-          "id": "body_surface_candidate",
+          "id": "negative_x_collar_plus_y_candidate",
           "link": "base_link",
           "position": [
-            -1.2,
-            0.6066343669416991,
-            0.0
+            -3.5324655374056944,
+            0.45318637253927563,
+            -0.00015762734757251623
           ],
           "quaternion": [
             0.5000000000000001,
@@ -365,11 +429,11 @@
             -0.5000000000000001,
             -0.5000000000000001
           ],
-          "status": "candidate_not_grasp_validated",
-          "source": "reviewed body mount patch; not a grasp handle",
+          "status": "candidate_not_contact_validated",
+          "source": "STL-inferred +Y tangent patch on the modified negative-X annular collar",
           "normal": [
             0.0,
-            1.0000000000000004,
+            1.0,
             0.0
           ]
         }
@@ -377,7 +441,15 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [
+        "collar candidate is geometrically identified but finger clearance and contact grasp are not validated"
+      ],
+      "family_id": "station",
+      "variant_id": "station_target",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": false
+      }
     },
     "gps": {
       "bounds_m": [
@@ -430,7 +502,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "gps",
+      "variant_id": "gps",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "artificial2": {
       "bounds_m": [
@@ -483,7 +561,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "artificial2",
+      "variant_id": "artificial2",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "legacy10": {
       "bounds_m": [
@@ -536,7 +620,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "legacy10",
+      "variant_id": "legacy10",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_11": {
       "bounds_m": [
@@ -589,7 +679,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_11",
+      "variant_id": "satellite_11",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_12": {
       "bounds_m": [
@@ -642,7 +738,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_12",
+      "variant_id": "satellite_12",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_13": {
       "bounds_m": [
@@ -695,7 +797,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_13",
+      "variant_id": "satellite_13",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_9": {
       "bounds_m": [
@@ -748,7 +856,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_9",
+      "variant_id": "satellite_9",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "navstar": {
       "bounds_m": [
@@ -801,7 +915,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "navstar",
+      "variant_id": "navstar",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_15": {
       "bounds_m": [
@@ -854,7 +974,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_15",
+      "variant_id": "satellite_15",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_16": {
       "bounds_m": [
@@ -907,7 +1033,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_16",
+      "variant_id": "satellite_16",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "scifi": {
       "bounds_m": [
@@ -960,7 +1092,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "scifi",
+      "variant_id": "scifi",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "sputnik": {
       "bounds_m": [
@@ -1013,7 +1151,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "sputnik",
+      "variant_id": "sputnik",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "solidworks_satellite": {
       "bounds_m": [
@@ -1066,7 +1210,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "solidworks_satellite",
+      "variant_id": "solidworks_satellite",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_14": {
       "bounds_m": [
@@ -1119,7 +1269,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_14",
+      "variant_id": "satellite_14",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_sb1": {
       "bounds_m": [
@@ -1172,7 +1328,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_sb1",
+      "variant_id": "satellite_sb1",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_model1": {
       "bounds_m": [
@@ -1225,7 +1387,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_model1",
+      "variant_id": "satellite_model1",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "catch01": {
       "bounds_m": [
@@ -1280,7 +1448,13 @@
       "asset_status": "native_STEP_recovery_12_unmeshed_faces",
       "notes": [
         "12 unmeshed CAD faces"
-      ]
+      ],
+      "family_id": "catch01",
+      "variant_id": "catch01",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_17": {
       "bounds_m": [
@@ -1333,7 +1507,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "dedicated_support_geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_17",
+      "variant_id": "satellite_17",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "artificial1": {
       "bounds_m": [
@@ -1386,7 +1566,13 @@
       "inspection_eligible": true,
       "task_ready": false,
       "asset_status": "geometry_candidate",
-      "notes": []
+      "notes": [],
+      "family_id": "artificial1",
+      "variant_id": "artificial1",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     },
     "satellite_6": {
       "bounds_m": [
@@ -1439,7 +1625,13 @@
       "inspection_eligible": false,
       "task_ready": false,
       "asset_status": "partial_assembly_experimental",
-      "notes": []
+      "notes": [],
+      "family_id": "satellite_6",
+      "variant_id": "satellite_6",
+      "capabilities": {
+        "can_be_grasped": true,
+        "can_host_manipulator": true
+      }
     }
   },
   "arms": {
@@ -1453,10 +1645,13 @@
         "starlink_space_manipulator_Upper_wrist_Link_1_yaw",
         "starlink_space_manipulator_Upper_wrist_Link_2_roll",
         "starlink__space_manipulator_2F-Body_Link_yaw",
-        "angular_joint_1",
-        "angular_joint_tip_1",
-        "angular_joint_2",
-        "angular_joint_tip_2"
+        "three_finger_joint_1",
+        "three_rod_joint_1",
+        "three_finger_joint_2",
+        "three_rod_joint_2",
+        "three_finger_joint_3",
+        "three_rod_joint_3",
+        "three_slider_joint"
       ],
       "initial_joint_positions": {
         "starlink_space_manipulator_Shoulder_link_1_yaw": 0.0,
@@ -1465,32 +1660,46 @@
         "starlink_space_manipulator_Upper_wrist_Link_1_yaw": 0.0,
         "starlink_space_manipulator_Upper_wrist_Link_2_roll": 0.0,
         "starlink__space_manipulator_2F-Body_Link_yaw": 0.0,
-        "angular_joint_1": 0.0,
-        "angular_joint_tip_1": 0.0,
-        "angular_joint_2": 0.0,
-        "angular_joint_tip_2": 0.0
+        "three_finger_joint_1": 0.0,
+        "three_rod_joint_1": 0.0,
+        "three_finger_joint_2": 0.0,
+        "three_rod_joint_2": 0.0,
+        "three_finger_joint_3": 0.0,
+        "three_rod_joint_3": 0.0,
+        "three_slider_joint": 0.0
       },
       "gripper": {
-        "model": "Kinova JACO two-finger rotary articulated hand",
-        "scale": 2,
-        "repository": "https://github.com/Kinovarobotics/kinova-ros",
-        "commit": "924781d3dfe241b2b94b3c72a804b80d3658cf02",
-        "license": "BSD-3-Clause",
+        "model": "CAD-derived three-finger gripper",
         "joints": [
-          "angular_joint_1",
-          "angular_joint_tip_1",
-          "angular_joint_2",
-          "angular_joint_tip_2"
+          "three_finger_joint_1",
+          "three_rod_joint_1",
+          "three_finger_joint_2",
+          "three_rod_joint_2",
+          "three_finger_joint_3",
+          "three_rod_joint_3",
+          "three_slider_joint"
         ],
-        "command": "u=0 open, u=1 curl; proximal=1.0*u rad, distal=.65*u rad",
-        "physical_gripper_dof": 4,
-        "mimic": false,
-        "tcp": "angular_tcp",
-        "tcp_status": "approximate; contact calibration pending",
+        "command": "opening in [0,1], 1=open and 0=closed; seven physical joints follow one nonlinear linkage command",
+        "physical_gripper_dof": 7,
+        "logical_gripper_dof": 1,
+        "coupling": "reduced kinematic linkage from kinematics.json; no closed-loop force transmission",
+        "contact_links": [
+          "three_finger_1",
+          "three_finger_2",
+          "three_finger_3"
+        ],
+        "follower_collision": false,
+        "tcp_link": "three_hand",
+        "tcp_position_m": [
+          0.0,
+          0.0,
+          0.4
+        ],
+        "tcp_status": "provisional geometric estimate from closed fingertip convergence",
         "dynamics_ready": false,
-        "notes": "scaled simulation variant; no space qualification, mechanical flange or scaled inertia verification"
+        "notes": "finger/rod/slider mass, inertia, gains, force limits and physical driver direction require calibration"
       },
-      "tcp_status": "upstream_provisional"
+      "tcp_status": "provisional_three_finger_geometry"
     },
     "airbus_vispa": {
       "root_link": "vispa_Link_0",
@@ -1548,14 +1757,14 @@
       "arm": "starlink_sldasm9",
       "bounds_m": [
         [
-          -1.21,
-          -9.030999999999999,
-          -0.355
+          -0.5359317904993911,
+          -4.000000000000001,
+          -0.15723618646882961
         ],
         [
-          4.399501628909224,
-          9.030999999999999,
-          7.455
+          3.7494235410365295,
+          4.000000000000001,
+          3.9087355735009512
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1568,21 +1777,22 @@
         0,
         0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_2"
     },
     "satellite_2__airbus_vispa": {
       "satellite": "satellite_2",
       "arm": "airbus_vispa",
       "bounds_m": [
         [
-          -1.21,
-          -9.030999999999999,
-          -0.355
+          -0.5359317904993911,
+          -4.000000000000001,
+          -0.15723618646882961
         ],
         [
-          4.718010619539242,
-          9.030999999999999,
-          7.455
+          4.043942410038633,
+          4.000000000000001,
+          3.301959915845422
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1595,21 +1805,22 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_2"
     },
     "satellite_4__starlink_sldasm9": {
       "satellite": "satellite_4",
       "arm": "starlink_sldasm9",
       "bounds_m": [
         [
-          -5.3669114112854,
-          -0.8472309112548828,
-          -1.933552861213684
+          -4.0,
+          -0.6314476586837994,
+          -1.4410916916928125
         ],
         [
-          5.3669114112854,
-          3.6895017806540222,
-          2.54799747467041
+          4.0,
+          3.586145676363759,
+          1.8990419475250127
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1622,21 +1833,22 @@
         0,
         0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_4"
     },
     "satellite_4__airbus_vispa": {
       "satellite": "satellite_4",
       "arm": "airbus_vispa",
       "bounds_m": [
         [
-          -5.3669114112854,
-          -0.8472309112548828,
-          -1.933552861213684
+          -4.0,
+          -0.6314476586837994,
+          -1.4410916916928125
         ],
         [
-          5.3669114112854,
-          4.008010771284041,
-          2.54799747467041
+          4.0,
+          3.8806645453658617,
+          1.8990419475250127
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1649,21 +1861,22 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_4"
     },
     "satellite_5__starlink_sldasm9": {
       "satellite": "satellite_5",
       "arm": "starlink_sldasm9",
       "bounds_m": [
         [
-          -2.3921921253204346,
-          -3.800346612930298,
-          -0.14639464020729065
+          -2.517809970933814,
+          -3.999908909389434,
+          -0.1540820575838203
         ],
         [
-          2.392489433288574,
-          3.8005197048187256,
-          4.375873179622415
+          2.5181228910202473,
+          4.000091090610566,
+          4.462161574371629
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1676,21 +1889,22 @@
         0,
         0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_5"
     },
     "satellite_5__airbus_vispa": {
       "satellite": "satellite_5",
       "arm": "airbus_vispa",
       "bounds_m": [
         [
-          -2.3921921253204346,
-          -3.800346612930298,
-          -0.14639464020729065
+          -2.517809970933814,
+          -3.999908909389434,
+          -0.1540820575838203
         ],
         [
-          2.392489433288574,
-          3.8005197048187256,
-          4.694382170252433
+          2.5181228910202473,
+          4.000091090610566,
+          4.756680443373731
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1703,21 +1917,22 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_5"
     },
     "satellite_8__starlink_sldasm9": {
       "satellite": "satellite_8",
       "arm": "starlink_sldasm9",
       "bounds_m": [
         [
-          -2.9269553895059253,
-          -1.1734911953008722,
-          -2.3456711769104004
+          -2.888708347960058,
+          -1.2985249434843122,
+          -3.13122896248775
         ],
         [
-          3.670851707458496,
-          0.901329517364502,
-          3.647301435470581
+          4.900208220374407,
+          1.2031818940769798,
+          4.868771037512249
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1730,21 +1945,22 @@
         0,
         0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_8"
     },
     "satellite_8__airbus_vispa": {
       "satellite": "satellite_8",
       "arm": "airbus_vispa",
       "bounds_m": [
         [
-          -3.3285267870368065,
-          -1.2087228778660302,
-          -2.3456711769104004
+          -3.276694712893583,
+          -1.2685447671919199,
+          -3.13122896248775
         ],
         [
-          3.670851707458496,
-          0.901329517364502,
-          3.647301435470581
+          4.900208220374407,
+          1.2031818940769798,
+          4.868771037512249
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1757,7 +1973,8 @@
         0,
         1.5707963267948966
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_8"
     },
     "uydu__starlink_sldasm9": {
       "satellite": "uydu",
@@ -1765,13 +1982,13 @@
       "bounds_m": [
         [
           -4.0,
-          -1.0721556524989408,
+          -1.1012225627601688,
           -0.6564792394638062
         ],
         [
           4.0,
           1.1270695924758911,
-          3.5941114825844362
+          3.618101604212352
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1784,7 +2001,8 @@
         0,
         0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "uydu"
     },
     "uydu__airbus_vispa": {
       "satellite": "uydu",
@@ -1811,7 +2029,8 @@
         0,
         1.5707963267948966
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "uydu"
     },
     "design__starlink_sldasm9": {
       "satellite": "design",
@@ -1823,8 +2042,8 @@
           -3.99788761138916
         ],
         [
-          3.4531835626031286,
-          1.7421556524989414,
+          3.477173684231044,
+          1.771222562760168,
           4.00211238861084
         ]
       ],
@@ -1838,7 +2057,8 @@
         0,
         0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "design"
     },
     "design__airbus_vispa": {
       "satellite": "design",
@@ -1865,21 +2085,22 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "design"
     },
-    "station__starlink_sldasm9": {
-      "satellite": "station",
+    "station_carrier__starlink_sldasm9": {
+      "satellite": "station_carrier",
       "arm": "starlink_sldasm9",
       "bounds_m": [
         [
-          -3.175950050354004,
-          -4.241026878356934,
-          -3.925727605819702
+          -4.005423767221707,
+          -4.241027070767515,
+          -3.925727769126677
         ],
         [
-          1.8846235275268555,
-          3.7961359951803724,
-          4.045133113861084
+          1.884623518451778,
+          3.758972929232485,
+          4.045132905840513
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1892,21 +2113,22 @@
         0,
         1.5707963267948966
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "station_carrier"
     },
-    "station__airbus_vispa": {
-      "satellite": "station",
+    "station_carrier__airbus_vispa": {
+      "satellite": "station_carrier",
       "arm": "airbus_vispa",
       "bounds_m": [
         [
-          -3.175950050354004,
-          -4.241026878356934,
-          -3.925727605819702
+          -3.888981066556054,
+          -4.241027070767515,
+          -3.925727769126677
         ],
         [
-          1.8846235275268555,
-          4.11464498581039,
-          4.045133113861084
+          1.884623518451778,
+          4.04362688183014,
+          4.045132905840513
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -1919,7 +2141,8 @@
         0,
         4.71238898038469
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "station_carrier"
     },
     "gps__starlink_sldasm9": {
       "satellite": "gps",
@@ -1946,7 +2169,8 @@
         0,
         0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "gps"
     },
     "gps__airbus_vispa": {
       "satellite": "gps",
@@ -1973,7 +2197,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "gps"
     },
     "artificial2__starlink_sldasm9": {
       "satellite": "artificial2",
@@ -1981,7 +2206,7 @@
       "bounds_m": [
         [
           -3.8716883659362793,
-          -0.1221556524989411,
+          -0.15122256276016866,
           -3.6488161087036133
         ],
         [
@@ -2000,7 +2225,8 @@
         0,
         0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "artificial2"
     },
     "artificial2__airbus_vispa": {
       "satellite": "artificial2",
@@ -2027,7 +2253,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "artificial2"
     },
     "legacy10__starlink_sldasm9": {
       "satellite": "legacy10",
@@ -2040,7 +2267,7 @@
         ],
         [
           4.0,
-          1.484755918306307,
+          1.5162963851524482,
           4.766445159912109
         ]
       ],
@@ -2054,7 +2281,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "legacy10"
     },
     "legacy10__airbus_vispa": {
       "satellite": "legacy10",
@@ -2081,7 +2309,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "legacy10"
     },
     "satellite_11__starlink_sldasm9": {
       "satellite": "satellite_11",
@@ -2108,7 +2337,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_11"
     },
     "satellite_11__airbus_vispa": {
       "satellite": "satellite_11",
@@ -2135,7 +2365,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_11"
     },
     "satellite_12__starlink_sldasm9": {
       "satellite": "satellite_12",
@@ -2162,7 +2393,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_12"
     },
     "satellite_12__airbus_vispa": {
       "satellite": "satellite_12",
@@ -2189,7 +2421,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_12"
     },
     "satellite_13__starlink_sldasm9": {
       "satellite": "satellite_13",
@@ -2216,7 +2449,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_13"
     },
     "satellite_13__airbus_vispa": {
       "satellite": "satellite_13",
@@ -2243,7 +2477,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_13"
     },
     "satellite_9__starlink_sldasm9": {
       "satellite": "satellite_9",
@@ -2270,7 +2505,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_9"
     },
     "satellite_9__airbus_vispa": {
       "satellite": "satellite_9",
@@ -2297,20 +2533,21 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_9"
     },
     "navstar__starlink_sldasm9": {
       "satellite": "navstar",
       "arm": "starlink_sldasm9",
       "bounds_m": [
         [
-          -3.009130069904492,
+          -3.058568225434436,
           -0.8691481947898865,
           -3.978672742843628
         ],
         [
           1.7836769819259644,
-          1.7484195088266958,
+          1.7478469997826205,
           4.021327495574951
         ]
       ],
@@ -2324,7 +2561,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "navstar"
     },
     "navstar__airbus_vispa": {
       "satellite": "navstar",
@@ -2351,7 +2589,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "navstar"
     },
     "satellite_15__starlink_sldasm9": {
       "satellite": "satellite_15",
@@ -2365,7 +2604,7 @@
         [
           2.7193901538848877,
           4.0334649085998535,
-          1.7576866758275218
+          1.7389419751449102
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -2378,7 +2617,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_15"
     },
     "satellite_15__airbus_vispa": {
       "satellite": "satellite_15",
@@ -2405,7 +2645,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_15"
     },
     "satellite_16__starlink_sldasm9": {
       "satellite": "satellite_16",
@@ -2413,11 +2654,11 @@
       "bounds_m": [
         [
           -0.8364143967628479,
-          -10.90087996768016,
+          -10.917576068227698,
           -0.8364142179489136
         ],
         [
-          1.5624922212242893,
+          1.5965681276827568,
           0.16518734395503998,
           0.8364142179489136
         ]
@@ -2432,7 +2673,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_16"
     },
     "satellite_16__airbus_vispa": {
       "satellite": "satellite_16",
@@ -2459,7 +2701,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_16"
     },
     "scifi__starlink_sldasm9": {
       "satellite": "scifi",
@@ -2486,7 +2729,8 @@
         0,
         1.5707963267948966
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "scifi"
     },
     "scifi__airbus_vispa": {
       "satellite": "scifi",
@@ -2513,7 +2757,8 @@
         0,
         1.5707963267948966
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "scifi"
     },
     "sputnik__starlink_sldasm9": {
       "satellite": "sputnik",
@@ -2527,7 +2772,7 @@
         [
           1.3316010236740112,
           4.0,
-          3.975804192468393
+          3.977078706103198
         ]
       ],
       "mount_to_arm_root_xyz_m": [
@@ -2540,7 +2785,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "sputnik"
     },
     "sputnik__airbus_vispa": {
       "satellite": "sputnik",
@@ -2567,7 +2813,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "sputnik"
     },
     "solidworks_satellite__starlink_sldasm9": {
       "satellite": "solidworks_satellite",
@@ -2580,7 +2827,7 @@
         ],
         [
           0.0,
-          2.158316975644392,
+          2.1462733665914002,
           4.0
         ]
       ],
@@ -2594,7 +2841,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "solidworks_satellite"
     },
     "solidworks_satellite__airbus_vispa": {
       "satellite": "solidworks_satellite",
@@ -2621,7 +2869,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "solidworks_satellite"
     },
     "satellite_14__starlink_sldasm9": {
       "satellite": "satellite_14",
@@ -2648,7 +2897,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_14"
     },
     "satellite_14__airbus_vispa": {
       "satellite": "satellite_14",
@@ -2675,7 +2925,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_14"
     },
     "satellite_sb1__starlink_sldasm9": {
       "satellite": "satellite_sb1",
@@ -2702,7 +2953,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_sb1"
     },
     "satellite_sb1__airbus_vispa": {
       "satellite": "satellite_sb1",
@@ -2729,7 +2981,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_sb1"
     },
     "satellite_model1__starlink_sldasm9": {
       "satellite": "satellite_model1",
@@ -2737,7 +2990,7 @@
       "bounds_m": [
         [
           -3.9375,
-          -0.9576949924829232,
+          -0.9455769161739478,
           -0.40625
         ],
         [
@@ -2756,7 +3009,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_model1"
     },
     "satellite_model1__airbus_vispa": {
       "satellite": "satellite_model1",
@@ -2783,7 +3037,8 @@
         0,
         3.141592653589793
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_model1"
     },
     "catch01__starlink_sldasm9": {
       "satellite": "catch01",
@@ -2791,7 +3046,7 @@
       "bounds_m": [
         [
           -3.9767072200775146,
-          -4.848041549320932,
+          -4.872031670948848,
           -1.3044747114181519
         ],
         [
@@ -2810,7 +3065,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "catch01"
     },
     "catch01__airbus_vispa": {
       "satellite": "catch01",
@@ -2837,7 +3093,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "catch01"
     },
     "satellite_17__starlink_sldasm9": {
       "satellite": "satellite_17",
@@ -2845,11 +3102,11 @@
       "bounds_m": [
         [
           -1.390374779701233,
-          -1.2899214455068617,
+          -1.3040132445395596,
           -4.0
         ],
         [
-          2.5107692902078704,
+          2.5427686055083982,
           2.86627459526062,
           4.0
         ]
@@ -2864,7 +3121,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_17"
     },
     "satellite_17__airbus_vispa": {
       "satellite": "satellite_17",
@@ -2891,7 +3149,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_17"
     },
     "artificial1__starlink_sldasm9": {
       "satellite": "artificial1",
@@ -2899,7 +3158,7 @@
       "bounds_m": [
         [
           -4.0,
-          -1.2081829887157114,
+          -1.237249898976939,
           -0.3595603108406067
         ],
         [
@@ -2918,7 +3177,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "artificial1"
     },
     "artificial1__airbus_vispa": {
       "satellite": "artificial1",
@@ -2945,7 +3205,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "artificial1"
     },
     "satellite_6__starlink_sldasm9": {
       "satellite": "satellite_6",
@@ -2958,7 +3219,7 @@
         ],
         [
           0.7650770545005798,
-          2.3270004127954125,
+          2.3660537734602514,
           4.005835056304932
         ]
       ],
@@ -2972,7 +3233,8 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "edited_requires_validation",
+      "carrier_variant": "satellite_6"
     },
     "satellite_6__airbus_vispa": {
       "satellite": "satellite_6",
@@ -2999,7 +3261,53 @@
         0,
         0.0
       ],
-      "status": "inspection_only"
+      "status": "inspection_only",
+      "carrier_variant": "satellite_6"
     }
-  }
+  },
+  "revisions": [
+    {
+      "id": "20261112T084426531113Z",
+      "satellite": "satellite_5",
+      "validation": "invalidated",
+      "historical_reports_do_not_apply": true
+    },
+    {
+      "id": "20261112T084427667339Z",
+      "satellite": "satellite_8",
+      "validation": "invalidated",
+      "historical_reports_do_not_apply": true
+    },
+    {
+      "id": "20261112T084428851696Z",
+      "satellite": "satellite_4",
+      "validation": "invalidated",
+      "historical_reports_do_not_apply": true
+    },
+    {
+      "id": "20261112T084429877326Z",
+      "satellite": "satellite_2",
+      "validation": "invalidated",
+      "historical_reports_do_not_apply": true
+    },
+    {
+      "id": "starlink_three_finger_20261209",
+      "arm": "starlink_sldasm9",
+      "validation": "invalidated",
+      "historical_reports_do_not_apply": true,
+      "scope": "three-finger URDF, reduced linkage control, TCP and all registered combinations"
+    },
+    {
+      "id": "station_role_variants_20261210",
+      "family": "station",
+      "variants": [
+        "station_carrier",
+        "station_target"
+      ],
+      "replaces": "station",
+      "validation": "geometry_inferred_requires_contact_and_reach_validation",
+      "historical_reports_do_not_apply": true,
+      "scope": "new STL geometry, carrier mount, target grasp candidate and both carrier-arm combinations"
+    }
+  ]
 }

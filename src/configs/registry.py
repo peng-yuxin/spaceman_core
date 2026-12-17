@@ -58,6 +58,28 @@ class AssetRegistry:
             if kind is None or spec.kind == kind
         )
 
+    def list_satellite_ids(
+        self,
+        *,
+        can_be_grasped: bool | None = None,
+        can_host_manipulator: bool | None = None,
+    ) -> list[str]:
+        """List satellite variants, optionally filtered by supported roles."""
+        return sorted(
+            asset_id
+            for asset_id, spec in self._specs.items()
+            if type(spec) is SatelliteSpec
+            and (
+                can_be_grasped is None
+                or spec.capabilities.can_be_grasped is can_be_grasped
+            )
+            and (
+                can_host_manipulator is None
+                or spec.capabilities.can_host_manipulator
+                is can_host_manipulator
+            )
+        )
+
     def load_directory(self, directory: str | Path) -> None:
         directory = Path(directory).resolve()
         paths = [

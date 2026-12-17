@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!-- Geometry-only carrier variant. Dynamic mass/inertia and arm support loads are not calibrated. -->
+<robot name="station_carrier">
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/model.stl" scale="0.9507077658173477 0.9507077658173477 0.9507077658173477"/>
+      </geometry>
+      <material name="silver"><color rgba="0.7 0.72 0.75 1"/></material>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="meshes/model.stl" scale="0.9507077658173477 0.9507077658173477 0.9507077658173477"/>
+      </geometry>
+    </collision>
+  </link>
+  <link name="station_carrier_mount"/>
+  <joint name="station_carrier_mount_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="station_carrier_mount"/>
+    <origin xyz="-3.6719709974213166 0.5356162629614509 0.017231350085575633"
+            rpy="-1.5707963267948966 -1.5707963267948966 0"/>
+  </joint>
+</robot>

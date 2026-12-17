@@ -80,7 +80,7 @@ LIGHT_SETTINGS = {
                 gs.options.vis.DirectionalLight(
                     dir=(-1.0, 0.0, -0.2),
                     color=(1.0, 1.0, 1.0),
-                    intensity=5.2,
+                    intensity=1.0,
                 ),
             ),
         },
@@ -260,7 +260,16 @@ TPV_CAM_SETTINGS = {
         "GUI": False,
         "debug": True,
     },
-    "enable_recording": True,  # TPV debug recording renders every sim step; RL recording is configured per rl_obs.
+    "enable_recording": True,  # TPV debug video; wrist/base RL recording is configured per rl_obs.
+    # The physics loop advances at 3 ms and each control step has ten physics
+    # substeps.  Capture one TPV frame per control step so shutdown encoding
+    # remains bounded during long distributed runs.
+    "render_interval": 10,
+    "record_fps": 30,
+    # Record episode 1, then one complete episode every N episodes.
+    "record_every_n_episodes": 10,
+    # In parallel training, this environment's episode boundaries drive TPV sampling.
+    "record_env_idx": 0,
     "episodes_per_video": 1,
 }
 

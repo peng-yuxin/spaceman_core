@@ -136,8 +136,24 @@ class GenesisSim:
         self.camera_episodes_per_video = max(
             1, int(TPV_CAM_SETTINGS.get("episodes_per_video", 5))
         )
+        self.camera_render_interval = max(
+            1, int(TPV_CAM_SETTINGS.get("render_interval", 1))
+        )
+        self.camera_record_fps = max(
+            1, int(TPV_CAM_SETTINGS.get("record_fps", 60))
+        )
+        self.camera_record_every_n_episodes = max(
+            1, int(TPV_CAM_SETTINGS.get("record_every_n_episodes", 1))
+        )
+        self.camera_record_env_idx = max(
+            0, int(TPV_CAM_SETTINGS.get("record_env_idx", 0))
+        )
         self._camera_recorded_episode_count = 0
+        self._camera_completed_episode_count = 0
         self._camera_video_segment_index = 0
+        self._camera_recording_active = False
+        self._camera_has_stepped_since_episode_boundary = False
+        self._camera_step_counter = 0
         
         # plane = self.scene.add_entity(
         #     gs.morphs.Plane(
@@ -374,18 +390,36 @@ class GenesisSim:
             center_envs_at_origin=self.center_envs_at_origin,
         )
         self._apply_parallel_background_layout()
-        print("[DEBUG] Scene built.")
+        if self.num_envs > 1:
+            spacing_x, spacing_y = self.env_spacing
+            nearest_center_spacing = min(abs(float(spacing_x)), abs(float(spacing_y)))
+        else:
+            nearest_center_spacing = 0.0
+        print(
+            "[DEBUG] Scene built. "
+            f"parallel_envs={self.num_envs}, env_spacing={self.env_spacing}, "
+            f"nearest_center_spacing={nearest_center_spacing:.3f} m, "
+            f"n_envs_per_row={self.n_envs_per_row}",
+            flush=True,
+        )
         
         self.timer = SimpleTimer()
         self._camera_recorded_episode_count = 0
+        self._camera_completed_episode_count = 0
         self._camera_video_segment_index = 0
+        self._camera_recording_active = self.camera_enable_recording
+        self._camera_has_stepped_since_episode_boundary = False
+        self._camera_step_counter = 0
         if self.camera_enable_recording:
             self.cam.start_recording()
 
     def step(self):
         self.scene.step()
-        if self.camera_enable_recording:
-            self.cam.render()
+        self._camera_has_stepped_since_episode_boundary = True
+        if self.camera_enable_recording and self._camera_recording_active:
+            self._camera_step_counter += 1
+            if self._camera_step_counter % self.camera_render_interval == 0:
+                self.cam.render()
 
     def _save_camera_segment(self):
         if not self.camera_enable_recording:
@@ -396,25 +430,64 @@ class GenesisSim:
             return
 
         self._camera_video_segment_index += 1
-        save_file = generate_filename(
+        save_file = Path(generate_filename(
             prefix=f"video_ep_chunk_{self._camera_video_segment_index:04d}",
             extension="mp4",
             folder_path=str(_RECORDINGS_DIR),
+        ))
+        # Genesis writes the MP4 moov atom only when stop_recording returns.
+        # Encode to a temporary name first, then publish atomically.  If a
+        # distributed run is interrupted during the (potentially long) encode,
+        # users get a clearly-marked .partial.mp4 instead of a misleading,
+        # unplayable final .mp4.
+        partial_file = save_file.with_name(
+            f"{save_file.stem}.partial{save_file.suffix}"
         )
-        self.cam.stop_recording(save_to_filename=save_file, fps=60)
-        print("Recorded video is saved to ", save_file)
+        self.cam.stop_recording(save_to_filename=str(partial_file), fps=self.camera_record_fps)
+        if partial_file.exists() and partial_file.stat().st_size > 0:
+            partial_file.replace(save_file)
+            print("Recorded video is saved to ", save_file)
+        else:
+            print("TPV video encoding produced no output: ", partial_file)
 
-    def on_episode_end(self, episode_count: int = 1):
+    def _camera_reference_episode_finished(self, episode_count, env_ids):
+        if env_ids is None:
+            return max(0, int(episode_count)) > 0
+        if torch.is_tensor(env_ids):
+            env_ids = env_ids.detach().cpu().tolist()
+        return any(int(env_id) == self.camera_record_env_idx for env_id in env_ids)
+
+    def _camera_should_record_episode(self, episode_number):
+        return (
+            (int(episode_number) - 1) % self.camera_record_every_n_episodes == 0
+        )
+
+    def on_episode_end(self, episode_count: int = 1, env_ids=None):
         if not self.camera_enable_recording:
             return
-
-        self._camera_recorded_episode_count += max(0, int(episode_count))
-        if self._camera_recorded_episode_count < self.camera_episodes_per_video:
+        if not self._camera_reference_episode_finished(episode_count, env_ids):
+            return
+        # Task initialization performs a reset before the first real episode.
+        if not self._camera_has_stepped_since_episode_boundary:
             return
 
-        self._save_camera_segment()
-        self._camera_recorded_episode_count = 0
-        self.cam.start_recording()
+        if self._camera_recording_active:
+            self._camera_recorded_episode_count += 1
+            if self._camera_recorded_episode_count >= self.camera_episodes_per_video:
+                self._save_camera_segment()
+                self._camera_recorded_episode_count = 0
+
+        self._camera_completed_episode_count += 1
+        self._camera_has_stepped_since_episode_boundary = False
+        next_episode_number = self._camera_completed_episode_count + 1
+        self._camera_recording_active = self._camera_should_record_episode(
+            next_episode_number
+        )
+        if self._camera_recording_active and not getattr(
+            self.cam, "_in_recording", False
+        ):
+            self.cam.start_recording()
+            self._camera_step_counter = 0
 
     def stop(self):
         if self.camera_enable_recording:

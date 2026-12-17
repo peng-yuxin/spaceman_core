@@ -7,9 +7,16 @@
 | `src/assets/registered_library/satellites/<id>/satellite.urdf` plus local mesh files | Satellite body and attached support geometry | Combination URDFs and bounds |
 | `satellites/<id>/mount_config.json` | `mount_frame`, `mount_xyz_m`, `mount_rpy_rad`, source/scale notes | Mount joint in satellite URDF and catalog |
 | `registered_library/registry.json` | Satellite/arm paths, root links, each pair's mount-to-arm transform and assembly path | Composed URDFs |
-| `registered_library/arms/<id>/arm.urdf` | Arm, adapter, four rotary finger joints and nominal TCP | All combinations using the arm |
+| `registered_library/arms/<id>/arm.urdf` | Arm, adapter, gripper joints and nominal TCP | All combinations using the arm |
 | `src/configs/assets/<id>.yaml`, `<satellite>__<arm>.yaml` | Upstream registry contract, actuator control, spawn defaults, grasp references | Typed specs consumed by Genesis |
 | `registered_library/catalog.json` | Agent-facing catalog, initial joint name map, eligibility, target grasp sites and bounds | API scene plans |
+
+Satellite identity is split into `family_id` (physical design family) and
+`variant_id` (a concrete geometry/configuration). Independent capabilities
+`can_be_grasped` and `can_host_manipulator` control whether the variant may be
+selected as a target or carrier. Existing IDs are shared dual-use variants for
+backward compatibility. Pair YAML uses `components.carrier`; the loader still
+accepts legacy `components.satellite` while old configurations are migrated.
 
 The existing schema predates this maintenance tool and is not a fully normalized single-source database. The tool explicitly synchronizes mount pose and dependent geometry metadata. YAML control profiles, catalog initial-joint maps, TCP and grasp sites still require deliberate coordinated edits; do not imply that changing one file updates everything.
 
@@ -48,7 +55,18 @@ For a compatible replacement, keep the registered ID, base/root and mount/suppor
 
 For a new ID or incompatible topology, add the satellite entry to registry and catalog, provide its standalone YAML, create one pair entry and paired YAML per arm, then compose/rebuild. Start from a nearby asset type but assign unique IDs and correct root references. Explicitly mark partial source assemblies ineligible. The current tool rebuilds registered IDs; it does not automatically infer mounts for arbitrary CAD or register a brand-new ID.
 
-Changing arm geometry or adding another hand requires updating arm URDF, root reference, joint names/limits/control arrays, TCP/contact links, arm catalog and all paired YAML. Rebuild every satellite using that arm. The current angular hand has joints `angular_joint_1`, `angular_joint_tip_1`, `angular_joint_2`, `angular_joint_tip_2`; tip contact links `angular_tip_1/2`. Inspect source provenance/license in each arm's `angular_source/`. Scale 2× is a simulation dimensional fit, not real Kinova hardware or flight qualification.
+If target and carrier geometry differ, register two variants such as
+`family__target` and `family__carrier` with the same `family_id`. The target
+variant defines grasp sites and sets only `can_be_grasped`; the carrier variant
+defines a mount site and sets only `can_host_manipulator`. Generate pair URDFs
+only for carrier-capable variants. Flipping a capability does not delete stale
+derived URDF files, but role-aware selectors and composition reject their use.
+For an existing variant, use `scripts/assets/set_satellite_capabilities.py` so
+the standalone YAML, catalog and registry remain synchronized. It is dry-run by
+default and deliberately preserves inactive grasp/mount metadata and old pair
+files; deleting those assets is a separate reviewed cleanup.
+
+Changing arm geometry or adding another hand requires updating arm URDF, root reference, joint names/limits/control arrays, TCP/contact links, arm catalog and all paired YAML. Rebuild every satellite using that arm. VISPA's angular hand has joints `angular_joint_1`, `angular_joint_tip_1`, `angular_joint_2`, `angular_joint_tip_2`; tip contact links `angular_tip_1/2`. Starlink's three-finger hand uses `three_finger_joint_1/2/3`, `three_rod_joint_1/2/3` and `three_slider_joint`; its rods and slider are nonlinear kinematic followers, not independent policy actions. Inspect source provenance/license before redistributing geometry. The VISPA 2× scale and Starlink's provisional linkage dynamics are simulation assumptions, not flight qualification.
 
 ## Initial pose and grasp-site edits
 

@@ -1,4 +1,9 @@
 kind: satellite
+family_id: gps
+variant_id: gps
+capabilities:
+  can_be_grasped: true
+  can_host_manipulator: true
 links:
   base: base_link
 morph:
@@ -56,7 +61,7 @@ parameters:
     - camera_extrinsics
   mount_source: assets/urdf/satellites/gps/mount_config.json
   components:
-    satellite: gps
+    variant: gps
     manipulator: null
   grasp_site_status: candidate_not_grasp_validated
   asset_status: geometry_candidate

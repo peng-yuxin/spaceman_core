@@ -2,7 +2,7 @@ id: legacy10__airbus_vispa
 kind: satellite_manipulator
 urdf: ../../../assets/registered_library/combinations/legacy10__airbus_vispa.urdf
 components:
-  satellite: legacy10
+  carrier: legacy10
   manipulator: airbus_vispa
 links:
   base: base_link
@@ -16,7 +16,7 @@ morph:
     - 0.0
     - 0.0
     - 90.0
-  scale: 0.7
+  scale: 1.0
   fixed: false
   merge_fixed_links: false
 manipulator:
@@ -35,7 +35,7 @@ parameters:
     - pid
     - camera_extrinsics
   components:
-    satellite: legacy10
+    carrier: legacy10
     manipulator: airbus_vispa
   grasp_site_status: candidate_not_grasp_validated
   asset_status: geometry_candidate

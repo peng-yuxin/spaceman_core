@@ -18,7 +18,11 @@ def execute(request):
     action=request.get('action')
     if action=='list_assets':
         c=catalog()
-        return {'ok':True,'satellites':[s for s,v in c['satellites'].items() if v['inspection_eligible']],
+        eligible={s:v for s,v in c['satellites'].items() if v['inspection_eligible']}
+        return {'ok':True,
+                'satellites':list(eligible),
+                'carrier_satellites':[s for s,v in eligible.items() if v.get('capabilities',{}).get('can_host_manipulator',True)],
+                'target_satellites':[s for s,v in eligible.items() if v.get('capabilities',{}).get('can_be_grasped',True)],
                 'arms':list(c['arms']),'excluded':['satellite_6'],'purpose':'inspection only'}
     if action not in ['plan_scene','render_scene']:raise ValueError('Unknown action')
     seed=request.get('seed',0)

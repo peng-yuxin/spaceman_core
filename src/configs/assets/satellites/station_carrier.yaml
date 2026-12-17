@@ -1,0 +1,52 @@
+id: station_carrier
+kind: satellite
+family_id: station
+variant_id: station_carrier
+capabilities:
+  can_be_grasped: false
+  can_host_manipulator: true
+urdf: ../../../assets/registered_library/satellites/station_carrier/satellite.urdf
+links:
+  base: base_link
+morph:
+  spawn:
+    position: [-2.0, 0.0, 0.5]
+    euler: [0.0, 0.0, 0.0]
+  scale: 1.0
+  fixed: false
+  collision: true
+  visualization: true
+  convexify: true
+  decompose_object_error_threshold: 0.0
+  coacd:
+    threshold: 0.05
+    max_convex_hull: -1
+    resolution: 10000
+    preprocess_mode: auto
+material:
+  gravity_compensation: 1.0
+pid:
+  enable_pid: false
+cameras: {}
+mount_site:
+  link: station_carrier_mount
+  position: [0.0, 0.0, 0.0]
+  euler: [0.0, 0.0, 0.0]
+parameters:
+  calibration:
+    status: geometry_inferred_requires_validation
+    pending:
+      - arm_base_contact
+      - swept_collision
+      - task_reachability
+      - tcp
+      - pid
+      - dynamics
+      - camera_extrinsics
+  mount_source: assets/registered_library/satellites/station_carrier/mount_config.json
+  components:
+    variant: station_carrier
+    manipulator: null
+  asset_status: geometry_candidate
+  task_ready: false
+

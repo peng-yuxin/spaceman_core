@@ -14,11 +14,13 @@ from configs.registry import (
 from configs.schema import ManipulatorSpec, SatelliteManipulatorSpec, SatelliteSpec
 
 
-FLEET_SATELLITES = {'artificial2', 'catch01', 'design', 'satellite_11', 'satellite_model1', 'legacy10', 'solidworks_satellite', 'satellite_8', 'gps', 'artificial1', 'satellite_17', 'satellite_16', 'satellite_9', 'navstar', 'satellite_12', 'satellite_15', 'sputnik', 'satellite_5', 'satellite_14', 'satellite_2', 'satellite_sb1', 'uydu', 'satellite_6', 'satellite_4', 'scifi', 'satellite_13', 'station'}
+FLEET_SATELLITES = {'artificial2', 'catch01', 'design', 'satellite_11', 'satellite_model1', 'legacy10', 'solidworks_satellite', 'satellite_8', 'gps', 'artificial1', 'satellite_17', 'satellite_16', 'satellite_9', 'navstar', 'satellite_12', 'satellite_15', 'sputnik', 'satellite_5', 'satellite_14', 'satellite_2', 'satellite_sb1', 'uydu', 'satellite_6', 'satellite_4', 'scifi', 'satellite_13', 'station_carrier', 'station_target'}
 FLEET_MANIPULATORS = {"airbus_vispa", "starlink_sldasm9"}
+CARRIER_SATELLITES = FLEET_SATELLITES - {"station_target"}
+TARGET_SATELLITES = FLEET_SATELLITES - {"station_carrier"}
 FLEET_COMBINATIONS = {
     f"{satellite}__{manipulator}"
-    for satellite in FLEET_SATELLITES
+    for satellite in CARRIER_SATELLITES
     for manipulator in FLEET_MANIPULATORS
 }
 
@@ -38,6 +40,16 @@ def test_builtin_assets_are_registered():
     assert type(get_spec("starlink")) is SatelliteSpec
     assert isinstance(get_spec("franka_merge"), SatelliteManipulatorSpec)
     assert isinstance(get_spec("airbus_vispa"), ManipulatorSpec)
+    assert get_spec("station_carrier").family_id == "station"
+    assert get_spec("station_target").family_id == "station"
+    assert all(get_spec(asset_id).variant_id == asset_id
+               for asset_id in FLEET_SATELLITES | {"starlink"})
+    assert set(registry.list_satellite_ids(can_be_grasped=True)) == (
+        TARGET_SATELLITES | {"starlink"}
+    )
+    assert set(registry.list_satellite_ids(can_host_manipulator=True)) == (
+        CARRIER_SATELLITES | {"starlink"}
+    )
 
 
 def test_fleet_configs_reference_real_urdf_names_and_meshes():
@@ -51,8 +63,11 @@ def test_fleet_configs_reference_real_urdf_names_and_meshes():
         assert spec.base_link in links
         assert all(site.link in links for site in spec.grasp_sites)
         if type(spec) is SatelliteSpec:
-            assert spec.mount_site is not None
-            assert spec.mount_site.link in links
+            if spec.capabilities.can_host_manipulator:
+                assert spec.mount_site is not None
+                assert spec.mount_site.link in links
+            else:
+                assert spec.mount_site is None
         if isinstance(spec, (ManipulatorSpec, SatelliteManipulatorSpec)):
             assert spec.manipulator_base_link in links
             assert spec.end_effector_link in links
@@ -123,13 +138,15 @@ def test_franka_merge_spec_preserves_existing_configuration():
 def test_starlink_manipulator_components_are_composed_and_overridable():
     arm = get_spec("starlink_sldasm9")
     combined = get_spec("artificial2__starlink_sldasm9")
+    legacy = get_legacy_params("starlink_sldasm9")
 
     assert isinstance(arm, ManipulatorSpec)
     assert isinstance(combined, SatelliteManipulatorSpec)
     assert combined.parameters["components"] == {
-        "satellite": "artificial2",
+        "carrier": "artificial2",
         "manipulator": "starlink_sldasm9",
     }
+    assert combined.carrier_variant_id == "artificial2"
     assert combined.grasp_sites == ()
     assert not hasattr(combined, "mount_site")
     assert combined.control == arm.control
@@ -137,11 +154,21 @@ def test_starlink_manipulator_components_are_composed_and_overridable():
     assert combined.tcp == arm.tcp
     assert combined.reference_pose == arm.reference_pose
     assert combined.gripper.joint_names == (
-        "angular_joint_1", "angular_joint_tip_1", "angular_joint_2", "angular_joint_tip_2"
+        "three_finger_joint_1", "three_rod_joint_1",
+        "three_finger_joint_2", "three_rod_joint_2",
+        "three_finger_joint_3", "three_rod_joint_3",
+        "three_slider_joint",
     )
-    assert combined.gripper.closed_position == 1.0
-    assert combined.control.force_min[-4:] == (-2, -2, -2, -2)
-    assert combined.control.force_max[-4:] == (2, 2, 2, 2)
+    assert combined.gripper.closed_position == -0.85
+    assert combined.gripper.contact_links == (
+        "three_finger_1", "three_finger_2", "three_finger_3"
+    )
+    assert combined.gripper.coupling is not None
+    assert combined.gripper.coupling.coupling_type == "three_finger_linkage"
+    assert combined.gripper.coupling.kinematics.is_file()
+    assert legacy["gripper_coupling"]["logical_dofs"] == 1
+    assert combined.control.force_min[-7:] == (-15, -2, -15, -2, -15, -2, -5)
+    assert combined.control.force_max[-7:] == (15, 2, 15, 2, 15, 2, 5)
     assert arm.camera.base.mount_link == "starlink_space_manipulator_base_link"
     assert combined.camera.base.mount_link == "base_link"
     assert combined.pid_apply_link == "base_link"
@@ -186,6 +213,57 @@ cameras: {}
 
     assert isolated_registry.list_ids() == ["new_satellite"]
     assert isolated_registry.get("new_satellite").urdf == urdf.resolve()
+
+
+def test_satellite_role_capabilities_allow_separate_target_and_carrier_variants(
+    tmp_path,
+):
+    (tmp_path / "target.urdf").write_text("<robot name='target'/>", encoding="utf-8")
+    (tmp_path / "carrier.urdf").write_text(
+        "<robot name='carrier'/>", encoding="utf-8"
+    )
+    (tmp_path / "target.yaml").write_text(
+        """
+id: family__target
+kind: satellite
+family_id: family
+variant_id: family__target
+capabilities: {can_be_grasped: true, can_host_manipulator: false}
+urdf: target.urdf
+links: {base: base_link}
+grasp_sites:
+  - {id: handle, link: base_link, position: [0, 0, 0]}
+""".strip(),
+        encoding="utf-8",
+    )
+    (tmp_path / "carrier.yaml").write_text(
+        """
+id: family__carrier
+kind: satellite
+family_id: family
+variant_id: family__carrier
+capabilities: {can_be_grasped: false, can_host_manipulator: true}
+urdf: carrier.urdf
+links: {base: base_link}
+mount_site: {link: mount, position: [0, 0, 0]}
+""".strip(),
+        encoding="utf-8",
+    )
+
+    isolated_registry = AssetRegistry()
+    isolated_registry.load_directory(tmp_path)
+
+    target = isolated_registry.get("family__target")
+    carrier = isolated_registry.get("family__carrier")
+    assert target.family_id == carrier.family_id == "family"
+    assert target.grasp_sites and target.mount_site is None
+    assert carrier.mount_site is not None and not carrier.grasp_sites
+    assert isolated_registry.list_satellite_ids(can_be_grasped=True) == [
+        "family__target"
+    ]
+    assert isolated_registry.list_satellite_ids(can_host_manipulator=True) == [
+        "family__carrier"
+    ]
 
 
 def test_registry_discovers_nested_configs_and_resolves_components(tmp_path):

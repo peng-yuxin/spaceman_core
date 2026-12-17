@@ -1,4 +1,9 @@
 kind: satellite
+family_id: catch01
+variant_id: catch01
+capabilities:
+  can_be_grasped: true
+  can_host_manipulator: true
 links:
   base: base_link
 morph:
@@ -46,7 +51,7 @@ mount_site:
   - 0.0
 parameters:
   components:
-    satellite: catch01
+    variant: catch01
     manipulator: null
   calibration:
     status: inspection_only

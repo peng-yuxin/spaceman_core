@@ -28,6 +28,7 @@ from tasks.RL_task_parallel import (  # noqa: E402
     VecEnvStepReturn,
     VecMonitor,
     _as_batched_tensor,
+    disable_scene_camera_recording,
     gym,
     resolve_training_device,
     spaces,
@@ -56,6 +57,9 @@ class ParallelStage2ArmTask(ParallelRLTask):
         target_position_noise: bool | None = None,
         target_position_noise_range=None,
         stage2_base_distance: float = 1.1,
+        timing_profile: bool = False,
+        timing_profile_interval: int = 100,
+        enable_camera_recording: bool = True,
     ):
         super().__init__(
             target_asset_name=target_asset_name,
@@ -73,10 +77,13 @@ class ParallelStage2ArmTask(ParallelRLTask):
             target_position_noise=target_position_noise,
             target_position_noise_range=target_position_noise_range,
         )
+        if not enable_camera_recording:
+            self.scene_spec = disable_scene_camera_recording(self.scene_spec)
         self.task_name = "RL_task_parallel_stage2"
         self.enable_target_relative_obs = (not self.enable_visual_obs) and (
             True if enable_target_relative_obs is None else bool(enable_target_relative_obs)
         )
+        self.configure_timing_profile(timing_profile, timing_profile_interval)
 
         self.arm_control_decimation = 4
         self.control_dt = self.control_dt * self.arm_control_decimation
@@ -1022,19 +1029,38 @@ class ParallelStage2ArmTask(ParallelRLTask):
         if self.status != TaskStatus.RUNNING:
             return False
 
+        timing_started = self._timing_start() if self.timing_profile else None
         try:
             if action is not None:
                 self.apply_rl_action(action)
             else:
                 self._set_base_hold_pid_target()
                 self.satellite_manipulator.control_gripper(self.last_gripper_command)
+            if timing_started is not None:
+                timing_started = self._timing_lap("action", timing_started)
 
-            for _ in range(self.arm_control_decimation):
-                self._set_base_hold_pid_target()
-                self.satellite_manipulator.step()
-                self.target_object.step()
-                self.gsim.step()
+            if timing_started is None:
+                for _ in range(self.arm_control_decimation):
+                    self._set_base_hold_pid_target()
+                    self.satellite_manipulator.step()
+                    self.target_object.step()
+                    self.gsim.step()
+            else:
+                for _ in range(self.arm_control_decimation):
+                    self._set_base_hold_pid_target()
+                    self.satellite_manipulator.step()
+                    timing_started = self._timing_lap(
+                        "manipulator_step", timing_started
+                    )
+                    self.target_object.step()
+                    timing_started = self._timing_lap("target_step", timing_started)
+                    self.gsim.step()
+                    timing_started = self._timing_lap("genesis_step", timing_started)
             self._update_io_tensors()
+            if timing_started is not None:
+                timing_started = self._timing_lap(
+                    "state_observation", timing_started
+                )
 
             reward = self.reward()
             self.last_step_reward = reward.detach().clone()
@@ -1050,11 +1076,21 @@ class ParallelStage2ArmTask(ParallelRLTask):
             self.env_truncated = truncated_mask.detach().clone()
             self.last_done_mask = self.env_done.detach().clone()
             self.last_truncated_mask = self.env_truncated.detach().clone()
+            if timing_started is not None:
+                timing_started = self._timing_lap(
+                    "reward_termination", timing_started
+                )
 
-            if bool(torch.all(success_mask).item()):
+            all_success = bool(torch.all(success_mask).item())
+            if all_success:
+                if timing_started is not None:
+                    self._timing_lap("status_checks", timing_started)
                 self.status = TaskStatus.SUCCEED
                 return False
-            if bool(torch.all(truncated_mask).item()):
+            all_truncated = bool(torch.all(truncated_mask).item())
+            if timing_started is not None:
+                self._timing_lap("status_checks", timing_started)
+            if all_truncated:
                 self.status = TaskStatus.COMPLETED
                 return False
             return True
@@ -1156,145 +1192,115 @@ class ParallelStage2ArmTask(ParallelRLTask):
         return result
 
     def get_info(self) -> List[Dict[str, Any]]:
+        pose_component_names = (
+            "_desired_x",
+            "_desired_y",
+            "_desired_z",
+            "_desired_qw",
+            "_desired_qx",
+            "_desired_qy",
+            "_desired_qz",
+        )
+        columns = [
+            ("pose_position_error", self.pose_position_error),
+            ("pose_quat_similarity", self.pose_quat_similarity),
+            ("pose_orientation_error", self.pose_orientation_error),
+            ("pose_orientation_angle", self.pose_orientation_angle),
+            ("pose_orientation_angle_deg", self.pose_orientation_angle_deg),
+            ("orientation_reward_gate", self.orientation_reward_gate),
+            *[
+                (name, self.desired_reference_link_pose[:, index])
+                for index, name in enumerate(pose_component_names)
+            ],
+            ("reference_link_speed", self.reference_link_speed),
+            ("speed_reward_gate", self.speed_reward_gate),
+            ("tool_speed", self.tool_speed),
+            ("tool_speed_limit", self.tool_speed_limit),
+            ("tcp_to_grasp_error", self.tcp_to_grasp_error),
+            ("base_drift_error", self.base_drift_error),
+            ("tcp_speed", self.tcp_speed),
+            ("target_hold_count", self.target_hold_count),
+            ("ever_in_hold_zone", self.ever_in_hold_zone),
+            ("reached_approach_milestone", self.reached_approach_milestone),
+            ("reached_prepose_milestone", self.reached_prepose_milestone),
+            ("reached_midpose_milestone", self.reached_midpose_milestone),
+            ("reached_nearpose_milestone", self.reached_nearpose_milestone),
+            ("reached_precision_milestone", self.reached_precision_milestone),
+            ("episode_min_tcp_to_grasp_error", self.episode_min_tcp_to_grasp_error),
+            (
+                "episode_min_pose_orientation_angle_deg",
+                self.episode_min_pose_orientation_angle_deg,
+            ),
+            ("episode_max_hold_count", self.episode_max_hold_count),
+            ("target_in_wrist_view", self.target_in_wrist_view),
+            ("target_wrist_u", self.target_wrist_camera_uv[:, 0]),
+            ("target_wrist_v", self.target_wrist_camera_uv[:, 1]),
+            ("target_wrist_depth", self.target_wrist_camera_depth),
+            ("success", self.success),
+        ]
+        reward_attrs = self._stage2_reward_attr_names()
+        columns.extend(
+            (reward_attr, getattr(self, reward_attr))
+            for reward_attr in reward_attrs
+        )
+        columns.extend(
+            (f"episode_{reward_attr}", self.episode_reward_sums[reward_attr])
+            for reward_attr in reward_attrs
+        )
+
+        # Consolidate scalar metadata into one GPU-to-CPU transfer. Repeated
+        # per-field .item() calls otherwise synchronize CUDA thousands of times.
+        column_names = [name for name, _ in columns]
+        values_cpu = (
+            torch.stack(
+                [value.to(dtype=self.datatype) for _, value in columns], dim=-1
+            )
+            .detach()
+            .cpu()
+            .numpy()
+        )
+        bool_keys = {
+            "ever_in_hold_zone",
+            "reached_approach_milestone",
+            "reached_prepose_milestone",
+            "reached_midpose_milestone",
+            "reached_nearpose_milestone",
+            "reached_precision_milestone",
+            "target_in_wrist_view",
+            "success",
+        }
+        int_keys = {"target_hold_count", "episode_max_hold_count"}
+        pose_indices = [column_names.index(name) for name in pose_component_names]
+        public_columns = [
+            (index, name)
+            for index, name in enumerate(column_names)
+            if name not in pose_component_names
+        ]
+
         infos: List[Dict[str, Any]] = []
-        for env_idx in range(self.num_envs):
-            infos.append(
+        for env_idx, row in enumerate(values_cpu):
+            info = {
+                name: (
+                    bool(row[column_idx])
+                    if name in bool_keys
+                    else int(row[column_idx])
+                    if name in int_keys
+                    else float(row[column_idx])
+                )
+                for column_idx, name in public_columns
+            }
+            info.update(
                 {
                     "phase": str(self.phase[env_idx]),
-                    "pose_position_error": float(
-                        self.pose_position_error[env_idx].item()
-                    ),
-                    "pose_quat_similarity": float(
-                        self.pose_quat_similarity[env_idx].item()
-                    ),
-                    "pose_orientation_error": float(
-                        self.pose_orientation_error[env_idx].item()
-                    ),
-                    "pose_orientation_angle": float(
-                        self.pose_orientation_angle[env_idx].item()
-                    ),
-                    "pose_orientation_angle_deg": float(
-                        self.pose_orientation_angle_deg[env_idx].item()
-                    ),
-                    "orientation_reward_gate": float(
-                        self.orientation_reward_gate[env_idx].item()
-                    ),
-                    "desired_reference_link_xyz": (
-                        self.desired_reference_link_pose[env_idx, :3]
-                        .detach()
-                        .cpu()
-                        .tolist()
-                    ),
-                    "desired_reference_link_quat_wxyz": (
-                        self.desired_reference_link_pose[env_idx, 3:]
-                        .detach()
-                        .cpu()
-                        .tolist()
-                    ),
-                    "reference_link_speed": float(
-                        self.reference_link_speed[env_idx].item()
-                    ),
-                    "speed_reward_gate": float(
-                        self.speed_reward_gate[env_idx].item()
-                    ),
-                    "tool_speed": float(self.tool_speed[env_idx].item()),
-                    "tool_speed_limit": float(
-                        self.tool_speed_limit[env_idx].item()
-                    ),
-                    "tcp_to_grasp_error": float(
-                        self.tcp_to_grasp_error[env_idx].item()
-                    ),
-                    "base_drift_error": float(self.base_drift_error[env_idx].item()),
-                    "tcp_speed": float(self.tcp_speed[env_idx].item()),
-                    "target_hold_count": int(self.target_hold_count[env_idx].item()),
-                    "ever_in_hold_zone": bool(self.ever_in_hold_zone[env_idx].item()),
-                    "reached_approach_milestone": bool(
-                        self.reached_approach_milestone[env_idx].item()
-                    ),
-                    "reached_prepose_milestone": bool(
-                        self.reached_prepose_milestone[env_idx].item()
-                    ),
-                    "reached_midpose_milestone": bool(
-                        self.reached_midpose_milestone[env_idx].item()
-                    ),
-                    "reached_nearpose_milestone": bool(
-                        self.reached_nearpose_milestone[env_idx].item()
-                    ),
-                    "reached_precision_milestone": bool(
-                        self.reached_precision_milestone[env_idx].item()
-                    ),
-                    "episode_min_tcp_to_grasp_error": float(
-                        self.episode_min_tcp_to_grasp_error[env_idx].item()
-                    ),
-                    "episode_min_pose_orientation_angle_deg": float(
-                        self.episode_min_pose_orientation_angle_deg[env_idx].item()
-                    ),
-                    "episode_max_hold_count": int(
-                        self.episode_max_hold_count[env_idx].item()
-                    ),
-                    "target_in_wrist_view": bool(
-                        self.target_in_wrist_view[env_idx].item()
-                    ),
-                    "target_wrist_u": float(
-                        self.target_wrist_camera_uv[env_idx, 0].item()
-                    ),
-                    "target_wrist_v": float(
-                        self.target_wrist_camera_uv[env_idx, 1].item()
-                    ),
-                    "target_wrist_depth": float(
-                        self.target_wrist_camera_depth[env_idx].item()
-                    ),
-                    "reward_tcp": float(self.reward_tcp[env_idx].item()),
-                    "reward_orientation": float(
-                        self.reward_orientation[env_idx].item()
-                    ),
-                    "reward_pose_dense": float(
-                        self.reward_pose_dense[env_idx].item()
-                    ),
-                    "reward_speed": float(self.reward_speed[env_idx].item()),
-                    "reward_action": float(self.reward_action[env_idx].item()),
-                    "reward_link_position": float(
-                        self.reward_link_position[env_idx].item()
-                    ),
-                    "reward_base": float(self.reward_base[env_idx].item()),
-                    "reward_view": float(self.reward_view[env_idx].item()),
-                    "reward_approach_milestone": float(
-                        self.reward_approach_milestone[env_idx].item()
-                    ),
-                    "reward_prepose_milestone": float(
-                        self.reward_prepose_milestone[env_idx].item()
-                    ),
-                    "reward_midpose_milestone": float(
-                        self.reward_midpose_milestone[env_idx].item()
-                    ),
-                    "reward_nearpose_milestone": float(
-                        self.reward_nearpose_milestone[env_idx].item()
-                    ),
-                    "reward_precision_milestone": float(
-                        self.reward_precision_milestone[env_idx].item()
-                    ),
-                    "reward_hold_zone": float(
-                        self.reward_hold_zone[env_idx].item()
-                    ),
-                    "reward_stable_hold": float(
-                        self.reward_stable_hold[env_idx].item()
-                    ),
-                    "reward_hold_zone_leave": float(
-                        self.reward_hold_zone_leave[env_idx].item()
-                    ),
-                    "reward_success": float(self.reward_success[env_idx].item()),
-                    "reward_time": float(self.reward_time[env_idx].item()),
-                    "success": bool(self.success[env_idx].item()),
+                    "desired_reference_link_xyz": [
+                        float(row[index]) for index in pose_indices[:3]
+                    ],
+                    "desired_reference_link_quat_wxyz": [
+                        float(row[index]) for index in pose_indices[3:]
+                    ],
                 }
             )
-            infos[-1].update(
-                {
-                    f"episode_{reward_attr}": float(
-                        self.episode_reward_sums[reward_attr][env_idx].item()
-                    )
-                    for reward_attr in self._stage2_reward_attr_names()
-                }
-            )
+            infos.append(info)
         return infos
 
 
@@ -1319,6 +1325,9 @@ if gym is not None and spaces is not None:
             target_position_noise: bool = False,
             target_position_noise_range=(0.03, 0.03, 0.02),
             stage2_base_distance: float = 1.1,
+            timing_profile: bool = False,
+            timing_profile_interval: int = 100,
+            enable_camera_recording: bool = True,
         ):
             super().__init__()
             self.task = ParallelStage2ArmTask(
@@ -1336,6 +1345,9 @@ if gym is not None and spaces is not None:
                 target_position_noise=target_position_noise,
                 target_position_noise_range=target_position_noise_range,
                 stage2_base_distance=stage2_base_distance,
+                timing_profile=timing_profile,
+                timing_profile_interval=timing_profile_interval,
+                enable_camera_recording=enable_camera_recording,
             )
             self.num_envs = self.task.num_envs
             self.state_dim = 18 + (7 if self.task.enable_target_relative_obs else 0)
@@ -1429,11 +1441,24 @@ if gym is not None and spaces is not None:
         def step(self, action):
             action = np.asarray(action, dtype=np.float32)
             self.task.step(action=action)
+            timing_started = (
+                self.task._timing_start() if self.task.timing_profile else None
+            )
             obs = self._get_obs()
+            if timing_started is not None:
+                timing_started = self.task._timing_lap(
+                    "obs_to_cpu", timing_started
+                )
             reward = self.task.last_step_reward.detach().cpu().numpy().astype(np.float32)
             terminated = self.task.get_done_mask().detach().cpu().numpy().astype(bool)
             truncated = self.task.get_truncated_mask().detach().cpu().numpy().astype(bool)
+            if timing_started is not None:
+                timing_started = self.task._timing_lap(
+                    "result_to_cpu", timing_started
+                )
             info = self.task.get_info()
+            if timing_started is not None:
+                self.task._timing_lap("info", timing_started)
             return obs, reward, terminated, truncated, info
 
         def close(self):
@@ -1461,6 +1486,9 @@ if VecEnv is not None and VecEnvStepReturn is not None:
             target_position_noise: bool = False,
             target_position_noise_range=(0.03, 0.03, 0.02),
             stage2_base_distance: float = 1.1,
+            timing_profile: bool = False,
+            timing_profile_interval: int = 100,
+            enable_camera_recording: bool = True,
         ):
             self.env = ParallelStage2ArmEnv(
                 target_asset_name=target_asset_name,
@@ -1477,6 +1505,9 @@ if VecEnv is not None and VecEnvStepReturn is not None:
                 target_position_noise=target_position_noise,
                 target_position_noise_range=target_position_noise_range,
                 stage2_base_distance=stage2_base_distance,
+                timing_profile=timing_profile,
+                timing_profile_interval=timing_profile_interval,
+                enable_camera_recording=enable_camera_recording,
             )
             super().__init__(
                 num_envs=self.env.num_envs,
@@ -1498,6 +1529,11 @@ if VecEnv is not None and VecEnvStepReturn is not None:
             if self._pending_actions is None:
                 raise RuntimeError("step_async must be called before step_wait")
             obs, rewards, terminated, truncated, infos = self.env.step(self._pending_actions)
+            timing_started = (
+                self.env.task._timing_start()
+                if self.env.task.timing_profile
+                else None
+            )
             dones = np.logical_or(terminated, truncated)
             done_indices = np.flatnonzero(dones)
             for idx, done in enumerate(dones):
@@ -1517,6 +1553,9 @@ if VecEnv is not None and VecEnvStepReturn is not None:
                     raise RuntimeError("ParallelStage2ArmTask partial reset failed")
                 obs = self.env._get_obs()
             self._pending_actions = None
+            if timing_started is not None:
+                self.env.task._timing_lap("vecenv_postprocess", timing_started)
+                self.env.task._timing_finish_step()
             return obs, rewards, dones, infos
 
         def close(self) -> None:
@@ -1561,6 +1600,9 @@ def build_stage2_env(
     target_position_noise: bool = False,
     target_position_noise_range=(0.03, 0.03, 0.02),
     stage2_base_distance: float = 1.1,
+    timing_profile: bool = False,
+    timing_profile_interval: int = 100,
+    enable_camera_recording: bool = True,
 ):
     if gym is None or spaces is None:
         raise ImportError("gymnasium is not installed. Please install gymnasium first.")
@@ -1579,6 +1621,9 @@ def build_stage2_env(
         target_position_noise=target_position_noise,
         target_position_noise_range=target_position_noise_range,
         stage2_base_distance=stage2_base_distance,
+        timing_profile=timing_profile,
+        timing_profile_interval=timing_profile_interval,
+        enable_camera_recording=enable_camera_recording,
     )
 
 
@@ -1599,6 +1644,9 @@ def make_stage2_vec_env(
     target_position_noise: bool | None = None,
     target_position_noise_range=None,
     stage2_base_distance: float = 1.1,
+    timing_profile: bool = False,
+    timing_profile_interval: int = 100,
+    enable_camera_recording: bool = True,
 ):
     if VecEnv is None or VecMonitor is None:
         raise ImportError("stable_baselines3 vectorized env utilities are not installed.")
@@ -1628,6 +1676,9 @@ def make_stage2_vec_env(
         target_position_noise=target_position_noise,
         target_position_noise_range=target_position_noise_range,
         stage2_base_distance=stage2_base_distance,
+        timing_profile=timing_profile,
+        timing_profile_interval=timing_profile_interval,
+        enable_camera_recording=enable_camera_recording,
     )
     return VecMonitor(vec_env)
 

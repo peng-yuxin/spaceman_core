@@ -43,6 +43,7 @@ DEFAULT_BATCHED_WRIST_CAM_SETTINGS = {
         "enable_recording": False,
         "record_env_idx": 0,
         "record_fps": 30,
+        "record_every_n_episodes": 1,
         "episodes_per_video": 1,
         "update_interval": 1,
         "use_batch_renderer": True,
@@ -105,6 +106,9 @@ class BatchedWristCamera(Backend):
             enabled=bool(rl_obs_config.get("enable_recording", False)),
             env_idx=int(rl_obs_config.get("record_env_idx", 0)),
             fps=int(rl_obs_config.get("record_fps", 30)),
+            record_every_n_episodes=int(
+                rl_obs_config.get("record_every_n_episodes", 1)
+            ),
             episodes_per_video=int(rl_obs_config.get("episodes_per_video", 1)),
             channels_first=self.channels_first,
             normalize=self.normalize,

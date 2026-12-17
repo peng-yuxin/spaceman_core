@@ -2,14 +2,14 @@ id: satellite_9__airbus_vispa
 kind: satellite_manipulator
 urdf: ../../../assets/registered_library/combinations/satellite_9__airbus_vispa.urdf
 components:
-  satellite: satellite_9
+  carrier: satellite_9
   manipulator: airbus_vispa
 links:
   base: base_link
 morph:
   spawn:
     position:
-    - 10.377007722854614
+    - 1.0
     - 0.0
     - 0.0
     euler:
@@ -59,7 +59,7 @@ cameras:
     mount_link: vispa_Link_0
 parameters:
   components:
-    satellite: satellite_9
+    carrier: satellite_9
     manipulator: airbus_vispa
   calibration:
     status: rotary_gripper_unvalidated
